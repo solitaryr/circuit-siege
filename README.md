@@ -1,5 +1,7 @@
 # Circuit Siege
 
+**▶ Play it in your browser: https://solitaryr.github.io/circuit-siege/** (desktop, gamepad or phone)
+
 An original lane-grid arcade shooter for the browser. You are a security drone
 patrolling the traces of a circuit board. Intruder programs warp in from the
 edges. You can only move and shoot along the traces, your charge is limited,
