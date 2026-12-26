@@ -1,0 +1,8 @@
+# Original Crossfire (1981) disk images: third-party copyrighted reference files, never publish
+archive/
+
+# local tooling / OS clutter
+.claude/
+.DS_Store
+Thumbs.db
+*.swp

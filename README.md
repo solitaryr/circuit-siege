@@ -1,0 +1,336 @@
+# Circuit Siege
+
+An original lane-grid arcade shooter for the browser. You are a security drone
+patrolling the traces of a circuit board. Intruder programs warp in from the
+edges. You can only move and shoot along the traces, your charge is limited,
+and the only place to recharge is the core in the middle of the board.
+
+![Gameplay](screenshots/gameplay.png)
+
+## Running the game
+
+The whole game is one self-contained file: `html/index.html`. It has no
+dependencies, no build step and no asset files. Graphics are drawn on a canvas,
+and both the sound effects and the background music are synthesized live with
+Web Audio.
+
+Open it directly in any modern browser:
+
+```sh
+xdg-open html/index.html        # Linux
+open html/index.html            # macOS
+```
+
+Or serve it locally:
+
+```sh
+python3 -m http.server -d html 8000   # then visit http://localhost:8000
+```
+
+Press **Enter** (or **Start** on a gamepad) on the title screen to start.
+
+![Title screen](screenshots/title.png)
+
+## Controls
+
+These are the defaults. Movement and firing keys can be reassigned in
+**Options → Controls** (see [Remapping keys](#remapping-keys)).
+
+| Action | Keys |
+|---|---|
+| Move | Arrow keys or **W A S D** |
+| Fire (Omni mode, default) | **I J K L** fire up / left / down / right |
+| Fire (Facing mode) | **Space** fires the way you are facing |
+| Strafe (Facing mode) | Hold **Shift** to keep your facing while moving |
+| Pause / resume | **P** or **Esc** |
+| How to play | **H** |
+| Options | **O** |
+| Sound effects on / off | **M** |
+| Music on / off | **N** |
+| Start game | **Enter** or **Space** on the title screen |
+| Game over menu | **Up / Down** to choose *Continue*, *Restart* or *Title screen*, **Enter** to confirm, **Esc** goes straight to the title screen |
+
+### Gamepad
+
+Plug in (or pair) a controller and press any button. A *Controller connected*
+message appears, and the on-screen hints switch to gamepad buttons whenever you
+use the pad. Any controller the browser reports with the standard layout works,
+including Xbox, PlayStation, Switch Pro and most USB pads. Button names below
+use the Xbox layout.
+
+| Action | Gamepad |
+|---|---|
+| Move | **D-pad** or **left stick** |
+| Fire (Omni mode) | **Right stick**, or the face buttons as a direction diamond: **Y** up, **X** left, **A** down, **B** right |
+| Fire (Facing mode) | **A**, **RB** or **RT** |
+| Strafe (Facing mode) | **LB** or **LT** |
+| Start game / pause / resume | **Start** |
+| Options | **Back / Select / Share** (or **X** on the title and pause screens) |
+| How to play | **Y** on the title and pause screens |
+| Menus | **D-pad / left stick** to navigate (holding repeats), **A** to confirm, **B** to go back |
+| Game over menu | **D-pad** to choose, **A** to confirm, **B** goes to the title screen |
+
+The gamepad layout is fixed, and key remapping applies to the keyboard only.
+Unplugging the controller mid-game pauses the game. Some browsers don't count
+a gamepad press as the interaction that unlocks audio, so if the game is
+silent, press any keyboard key once.
+
+### Touch screens (phones and tablets)
+
+On phones and tablets, on-screen controls appear automatically. Desktops and
+laptops never show them, unless you actually touch the screen.
+
+| Control | What it does |
+|---|---|
+| **Left stick** | Move, and navigate menus |
+| **Right stick** (Omni mode) | Fire in the direction you push |
+| **FIRE / STRAFE** buttons (Facing mode) | Fire forward / hold to strafe |
+| **OK / BACK** buttons (menus, title, game over) | Confirm / go back. OK also resumes from pause. |
+| Top bar | **II** pause · **?** how to play · **⚙** options · **⛶** fullscreen |
+
+Tap the game screen to start from the title, or to resume from pause. In
+portrait the game sits at the top with the controls underneath. In landscape
+the controls sit on either side of the board, which is the better way to
+play. The on-screen hints switch to touch wording when you use the touch
+controls.
+
+| Landscape | Portrait |
+|---|---|
+| ![Mobile landscape](screenshots/mobile-landscape.png) | ![Mobile portrait](screenshots/mobile-portrait.png) |
+
+### Fire modes
+
+Pick one in the **Options** menu (press **O**). The Options menu also sets the
+music volume (Off / Low / Med / High) and turns sound effects on or off.
+
+- **Omni (I J K L):** fire in any of the four directions while moving
+  however you like, twin-stick style. Your drone turns to face its shots.
+- **Facing (Space):** classic one-button firing. Shots go the way the drone
+  faces, which is the way it last moved. Hold **Shift** to strafe.
+
+Shots only travel along traces. If you fire across a lane while between
+junctions (for example, firing up while moving along a horizontal trace), the
+shot goes off as soon as you reach the next junction.
+
+![Options menu](screenshots/options.png)
+
+### Remapping keys
+
+Open **Options** (press **O**) and choose **Controls → Configure**. You can
+assign these actions, each with a primary key and an alternate key:
+
+| Action | Default primary | Default alternate | Used in |
+|---|---|---|---|
+| Move up / down / left / right | Arrow keys | W / S / A / D | both modes |
+| Fire up / down / left / right | I / K / J / L | — | Omni mode |
+| Fire forward | Space | — | Facing mode |
+| Strafe | Left Shift | Right Shift | Facing mode |
+
+- **Up / Down** picks an action, **Left / Right** picks the primary or
+  alternate slot, and **Enter** then waits for you to press the new key.
+- **Esc** cancels while waiting, and **Delete / Backspace** clears a slot.
+- Each key can only do one thing. If you assign a key that is already in use,
+  it is removed from its old action, and the screen tells you which one.
+- **Esc, Enter, P, H, O, M** and **N** are reserved for the menus and toggles,
+  so they can't be assigned. The arrow keys always navigate menus, even if
+  you've moved them to other actions.
+- **Reset to defaults** restores the table above.
+- The on-screen hints (title, footer, help screen) always show your current
+  keys.
+
+![Controls screen](screenshots/controls.png)
+
+Settings, key bindings and your high score are saved in the browser's local
+storage.
+
+### Music
+
+The game has an original synthwave soundtrack, generated note by note at
+runtime (no audio files). It is an 8-bar loop in A minor with drums, bass,
+arpeggio, pad and lead:
+
+- The title screen plays a calm version without drums or bass.
+- In game the full band plays, and the tempo rises with each wave. From wave 3
+  the hi-hats double up, and the lead melody comes in on every other pass.
+- The music quietens while paused or in a menu, drops briefly when you lose a
+  drone, and stops at game over.
+
+Browsers only allow audio after you interact with the page, so the music starts
+on your first key press.
+
+## How to play
+
+Press **H** in-game for this reference at any time. It has three pages:
+controls, intruders, and bonuses and hazards. Use **Left / Right** to turn the
+page.
+
+![How to play: controls](screenshots/help.png)
+
+### Goal
+
+Each wave sends a fixed number of intruders onto the board. Destroy all of them
+to secure the board and start the next, harder wave. Each wave has more
+intruders, and they move faster, chase harder and shoot more often. You start
+with 3 drones. Lose them all and the system is compromised.
+
+### Game over
+
+When your last drone is destroyed you get three choices:
+
+| Choice | What happens |
+|---|---|
+| **Continue** (default) | Replay the wave you died on with 3 fresh drones. The system cycle (palette and hits per intruder) is kept, the score resets to 0, and your high score is safe. You can continue as many times as you like. |
+| **Restart** | A brand-new game from wave 1, cycle 1. |
+| **Title screen** | Back to the title. |
+
+The line under the menu describes the highlighted choice. Input is ignored for
+about a second first, so frantic firing at the moment you die doesn't skip
+past your final score.
+
+![Game over](screenshots/gameover.png)
+
+### Intruders
+
+There are five levels of intruder, plus the Shards that Corruptors break into.
+
+| Level | Intruder | Points | Behaviour |
+|---|---|---|---|
+| 1 | **Glitch** (flickering diamond) | 100 | The basic intruder. Shoots along lanes when it lines up with you. |
+| 2 | **Spectre** (spinning wireframe crystal) | 150 | **Phases out** for about a second every few seconds. While phased it is almost invisible, can't shoot or ram you, and your shots pass straight through it. It dims just before it phases. |
+| 3 | **Sentinel** (hexagon turret) | 250 | Slow and heavy. Fires **forward and backward** along its lane at the same time. |
+| 4 | **Daemon** (hexagram with a glowing eye) | 400 | The fastest hunter. Fires **high-velocity bolts** and often. |
+| 5 | **Corruptor** (spiked star) | 650 | The top of the ladder. Aggressive, with rapid fire. **Splits into two Shards** when destroyed. |
+| – | **Shard** (dart) | 50 | A fragment of a Corruptor. Fast and fragile, and doesn't shoot, but ramming you still costs a drone. Shards are never replaced. |
+
+Points are multiplied by the intruder's **cycle** (see below), so a cycle-3
+Corruptor is worth 1,950. Intruders show a warp-in ring for about a second
+before they become active and dangerous.
+
+![How to play: intruders](screenshots/help-intruders.png)
+
+### Waves, replacement and cycles
+
+**Destroying an intruder replaces it with one intruder of the next level**,
+which warps in at the edge of the board. The other intruders are not affected.
+
+> Glitch → Spectre → Sentinel → Daemon → Corruptor
+
+**Waves follow the same ladder.** Each wave sets the highest level a
+replacement can reach, and replacements for intruders already at the cap stay
+at the cap. After the Corruptor wave, the ladder starts over at Glitch in the
+next **cycle**:
+
+| Wave | Highest level | Cycle |
+|---|---|---|
+| 1 | Glitch | 1 |
+| 2 | Spectre | 1 |
+| 3 | Sentinel | 1 |
+| 4 | Daemon | 1 |
+| 5 | Corruptor | 1 |
+| 6–10 | Glitch → Corruptor again | 2 |
+| 11–15 | Glitch → Corruptor again | 3 |
+
+- **Hits = cycle:** cycle 1 intruders die in one hit, cycle 2 in two, cycle 3
+  in three, and so on. Hardened intruders show small pips above them for
+  their remaining hits. Each hit that doesn't destroy one scores 10.
+- **New palette each cycle:** when a cycle begins, the board fades to a new
+  colour scheme and the intruders take on its colours.
+
+| Cycle | Palette | Hits |
+|---|---|---|
+| 1 | Neon (cyan board) | 1 |
+| 2 | Inferno (orange) | 2 |
+| 3 | Toxic (green) | 3 |
+| 4 | Ultraviolet (purple) | 4 |
+| 5+ | palettes repeat | 5+ |
+
+- The wave banner announces each new threat, and the footer shows the wave's
+  highest level and the current cycle.
+- On the Daemon and Corruptor waves, some new intruders arrive a level or two
+  up the ladder instead of as Glitches, so the top level actually shows up.
+- Waves in later cycles have more intruders.
+
+![Cycle 2: Inferno palette](screenshots/gameplay.png)
+
+*Wave 9 (cycle 2), with a shield around the drone, a Frenzy hazard active (red
+auras), two Rapid bonuses and a Drain hazard on the board. Active effect timers
+appear in the bottom-right corner.*
+
+### Bonuses and hazards
+
+Pickups appear at random junctions, at most two at a time, and vanish after 8
+seconds, blinking first. **Bonuses** have round frames. **Hazards** are red
+diamonds: avoid them, or **shoot them** to destroy them (+25). Your shots
+pass over bonuses.
+
+| Bonus | Effect |
+|---|---|
+| **Data** ($) | Bonus points: 250 + 50 × wave. |
+| **Shield** | A hexagonal shield surrounds your drone for **8 seconds**, absorbing every enemy bolt and ram. It flickers just before it drops. |
+| **Rapid** (lightning) | For 8 seconds: double fire rate, up to 6 shots on screen, and no charge used. |
+| **Freeze** (snowflake) | Intruders and their bolts freeze solid for 4 seconds, and no new intruders warp in. Your shots still fly. |
+| **EMP** | Wipes every enemy bolt off the board and hits every intruder once. In cycle 1 that destroys them all, and each one destroyed still brings in a replacement. |
+| **1UP** | An extra drone. Rare. |
+
+| Hazard | Effect |
+|---|---|
+| **Drain** (battery) | Halves your charge. |
+| **Slug** (hourglass) | Your drone moves at half speed for 6 seconds. |
+| **Frenzy** (chevrons) | Intruders move 50% faster and fire faster for 6 seconds. |
+| **Lockout** (padlock) | The recharge core shuts down for 12 seconds (shown with a red X). |
+
+Timed effects end when you lose a drone. While any are active, the bottom-right
+of the footer shows them with their remaining seconds, in place of the control
+hints.
+
+![How to play: bonuses and hazards](screenshots/help-pickups.png)
+
+### Charge and the core
+
+- Your drone holds **40 charge**, and each shot uses 1. You can have up to 3
+  shots on screen at once.
+- Drive over the **core** (the pulsing square at the centre of the board) to
+  refill to full. The core then needs **6 seconds** to recharge, shown as a
+  ring filling around it.
+- Running dry mid-wave is the main danger, so plan your trips back to the
+  centre.
+
+### Scoring
+
+| Event | Points |
+|---|---|
+| Glitch / Spectre / Sentinel / Daemon / Corruptor (levels 1–5) | 100 / 150 / 250 / 400 / 650, × cycle |
+| A hit that doesn't destroy a hardened intruder | 10 |
+| Shard | 50 |
+| Shooting an enemy bolt out of the air | 25 |
+| Data bonus | 250 + 50 × wave |
+| Shooting a hazard | 25 |
+| Wave cleared | charge left × 10 + wave × 200 |
+| Extra drone | every 10,000 points |
+
+### Tips
+
+- Destroying an intruder brings back something tougher. Thinning the board
+  only lasts until the replacement warps in.
+- On the Corruptor waves, destroying a Corruptor spawns two Shards *and* a
+  replacement Corruptor, so keep some charge in reserve.
+- Wait out a Spectre's phase rather than wasting charge on it.
+- Sentinels shoot behind themselves too, so don't follow one down a lane.
+- Being lined up with an enemy works both ways: they can shoot you too.
+  Junctions are where you are most exposed.
+- Enemy bolts can be shot down. A well-timed shot both saves you and scores.
+- Omni mode lets you retreat down a lane while firing behind you. In Facing
+  mode, use **Shift** to do the same.
+- After you lose a drone, intruders near the core are cleared and you get a few
+  seconds of invulnerability (your drone blinks).
+
+## Project layout
+
+```
+html/index.html   the game (HTML + CSS + JavaScript, single file)
+screenshots/      images used in this README
+archive/          reference material (not used by the game)
+```
+
+Gameplay tuning (grid size, charge, speeds, wave sizes) lives in constants at
+the top of the script and in `startWave()` / `spawnEnemy()`.

@@ -1,0 +1,2184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#02050b">
+<title>Circuit Siege</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #02050b; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas {
+    image-rendering: auto;
+    width: min(98vw, calc(98vh * 696 / 604));
+    height: auto;
+    box-shadow: 0 0 40px rgba(0, 255, 220, 0.15);
+    border-radius: 6px;
+  }
+
+  /* ---------- on-screen touch controls (only shown on touch devices) ---------- */
+  #touch { display: none; }
+  body.touch { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  body.touch #touch { display: block; }
+  #touch { --s: min(170px, 40vw, 32vh); }
+  #touch .stick, #touch .btn {
+    position: fixed; border-radius: 50%; box-sizing: border-box;
+    border: 2px solid rgba(92, 242, 255, 0.45); background: rgba(92, 242, 255, 0.07);
+    box-shadow: 0 0 18px rgba(92, 242, 255, 0.15) inset; touch-action: none;
+  }
+  #touch .stick { width: var(--s); height: var(--s); bottom: calc(3vh + env(safe-area-inset-bottom)); }
+  #lstick { left: calc(3vw + env(safe-area-inset-left)); }
+  #rstick { right: calc(3vw + env(safe-area-inset-right)); border-color: rgba(255, 77, 255, 0.45); background: rgba(255, 77, 255, 0.07); }
+  #touch .knob {
+    position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21% 0 0 -21%;
+    border-radius: 50%; background: rgba(92, 242, 255, 0.35); border: 2px solid rgba(232, 255, 255, 0.7);
+    pointer-events: none;
+  }
+  #rstick .knob { background: rgba(255, 77, 255, 0.35); }
+  #touch .stick .lbl, #touch .btn {
+    font: bold 13px "Courier New", monospace; color: rgba(232, 255, 255, 0.85);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #touch .stick .lbl { position: absolute; left: 0; right: 0; top: -18px; font-size: 11px; color: rgba(159, 200, 224, 0.7); pointer-events: none; }
+  /* right-hand buttons: FIRE/STRAFE in facing mode, OK/BACK in menus */
+  #touch .big { width: calc(var(--s) * 0.62); height: calc(var(--s) * 0.62); right: calc(3vw + env(safe-area-inset-right));
+    bottom: calc(3vh + env(safe-area-inset-bottom) + var(--s) * 0.08); }
+  #touch .small { width: calc(var(--s) * 0.42); height: calc(var(--s) * 0.42);
+    right: calc(3vw + env(safe-area-inset-right) + var(--s) * 0.62); bottom: calc(3vh + env(safe-area-inset-bottom) + var(--s) * 0.52); }
+  #bfire, #bok { border-color: rgba(255, 225, 77, 0.6); background: rgba(255, 225, 77, 0.1); color: #ffe14d; }
+  #touch .btn.on { background: rgba(255, 255, 255, 0.25); }
+  #touch .hide { display: none !important; }
+  /* top bar: pause / help / options / fullscreen */
+  #tbar { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); display: flex; gap: 8px; }
+  #tbar button {
+    width: 40px; height: 40px; border-radius: 8px; border: 1px solid rgba(92, 242, 255, 0.4);
+    background: rgba(2, 6, 14, 0.75); color: #9fc8e0; font: bold 16px "Courier New", monospace; padding: 0; touch-action: none;
+  }
+  /* portrait phones: game at the top, controls underneath */
+  @media (orientation: portrait) {
+    body.touch { align-items: flex-start; padding-top: calc(6px + env(safe-area-inset-top)); box-sizing: border-box; }
+    #tbar { top: auto; right: 50%; transform: translateX(50%); bottom: calc(3vh + env(safe-area-inset-bottom) + var(--s) + 26px); }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="touch">
+  <div id="tbar">
+    <button data-k="KeyP" aria-label="Pause">II</button>
+    <button data-k="KeyH" aria-label="How to play">?</button>
+    <button data-k="KeyO" aria-label="Options">&#9881;</button>
+    <button id="bfs" aria-label="Fullscreen">&#9974;</button>
+  </div>
+  <div id="lstick" class="stick"><div class="knob"></div><div class="lbl">MOVE</div></div>
+  <div id="rstick" class="stick"><div class="knob"></div><div class="lbl">FIRE</div></div>
+  <div id="bfire" class="btn big">FIRE</div>
+  <div id="bstrafe" class="btn small">STRAFE</div>
+  <div id="bok" class="btn big">OK</div>
+  <div id="bback" class="btn small">BACK</div>
+</div>
+<script>
+"use strict";
+// ============================================================
+//  CIRCUIT SIEGE — an original lane-grid arcade shooter
+//  You are a security drone patrolling the traces of a circuit
+//  board. Glitch programs warp in from the edges. Shoot along
+//  the traces, recharge at the central core, survive the waves.
+// ============================================================
+
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+
+// ---------- Grid geometry ----------
+const NX = 11, NY = 9;          // lane counts (vertical, horizontal)
+const CELL = 60;                // distance between lanes
+const OX = 48, OY = 88;         // grid origin (top-left node)
+const LW = 20;                  // lane (trace) width
+const W = OX * 2 + (NX - 1) * CELL;
+const H = OY + (NY - 1) * CELL + 36;
+cv.width = W; cv.height = H;
+const CX = 5, CY = 4;           // center node (recharge core)
+const sx = g => OX + g * CELL;
+const sy = g => OY + g * CELL;
+
+const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const OPP = { up: 'down', down: 'up', left: 'right', right: 'left' };
+const DIR_LIST = ['up', 'down', 'left', 'right'];
+const ANG = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
+
+const MAX_AMMO = 40;
+const MAX_PLAYER_SHOTS = 3;
+const CORE_CD = 6;              // seconds for the core to recharge after use
+
+// ---------- Helpers ----------
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const isInt = v => Math.abs(v - Math.round(v)) < 1e-4;
+const atNode = e => isInt(e.gx) && isInt(e.gy);
+const inBounds = (gx, gy) => gx >= -1e-6 && gx <= NX - 1 + 1e-6 && gy >= -1e-6 && gy <= NY - 1 + 1e-6;
+const dist = (a, b) => Math.hypot(a.gx - b.gx, a.gy - b.gy);
+
+// Can entity e travel in direction d from where it is?
+function canGo(e, d) {
+  if (!d) return false;
+  const [dx, dy] = DIRS[d];
+  if (dx && !isInt(e.gy)) return false;   // horizontal travel needs a horizontal lane
+  if (dy && !isInt(e.gx)) return false;   // vertical travel needs a vertical lane
+  if (atNode(e)) return inBounds(Math.round(e.gx) + dx, Math.round(e.gy) + dy);
+  return true;                            // mid-segment along its own axis
+}
+
+// Can entity e fire in direction d (must be along a lane it occupies)?
+function canFire(e, d) {
+  const [dx, dy] = DIRS[d];
+  return dx ? isInt(e.gy) : isInt(e.gx);
+}
+
+// Move entity along lanes by `amount` cells. `choose(e)` is called at each node.
+function stepMove(e, amount, choose) {
+  let guard = 0;
+  while (amount > 1e-6 && guard++ < 12) {
+    if (atNode(e)) {
+      e.gx = Math.round(e.gx); e.gy = Math.round(e.gy);
+      const nd = choose(e);
+      if (!nd || !canGo(e, nd)) { e.dir = null; return; }
+      e.dir = nd;
+    }
+    if (!e.dir) return;
+    const [dx, dy] = DIRS[e.dir];
+    let target, rem;
+    if (dx) {
+      target = dx > 0 ? Math.floor(e.gx + 1e-4) + 1 : Math.ceil(e.gx - 1e-4) - 1;
+      rem = Math.abs(target - e.gx);
+    } else {
+      target = dy > 0 ? Math.floor(e.gy + 1e-4) + 1 : Math.ceil(e.gy - 1e-4) - 1;
+      rem = Math.abs(target - e.gy);
+    }
+    const m = Math.min(amount, rem);
+    e.gx += dx * m; e.gy += dy * m;
+    amount -= m;
+    if (m >= rem - 1e-6) { if (dx) e.gx = target; else e.gy = target; }
+  }
+}
+
+// ---------- Audio ----------
+let actx = null, muted = false;
+function ac() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+function tone(f, d, type = 'square', v = 0.06, f2 = null, delay = 0) {
+  const a = ac(); if (!a || muted) return;
+  const t = a.currentTime + delay;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+  g.gain.setValueAtTime(v, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g).connect(a.destination);
+  o.start(t); o.stop(t + d + 0.02);
+}
+function noise(d, v = 0.15, freq = 1800, delay = 0) {
+  const a = ac(); if (!a || muted) return;
+  const t = a.currentTime + delay;
+  const len = Math.floor(a.sampleRate * d);
+  const buf = a.createBuffer(1, len, a.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = a.createBufferSource(); src.buffer = buf;
+  const f = a.createBiquadFilter(); f.type = 'lowpass';
+  f.frequency.setValueAtTime(freq, t);
+  f.frequency.exponentialRampToValueAtTime(120, t + d);
+  const g = a.createGain(); g.gain.setValueAtTime(v, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  src.connect(f).connect(g).connect(a.destination);
+  src.start(t);
+}
+const sfx = {
+  shoot:   () => tone(1400, 0.09, 'square', 0.04, 500),
+  eshoot:  () => tone(300, 0.14, 'sawtooth', 0.035, 120),
+  empty:   () => tone(120, 0.06, 'square', 0.04),
+  hit:     () => { noise(0.25, 0.18, 2400); tone(600, 0.2, 'triangle', 0.05, 80); },
+  cancel:  () => tone(2200, 0.05, 'triangle', 0.04, 1200),
+  split:   () => { noise(0.2, 0.12, 3000); tone(900, 0.15, 'square', 0.04, 1800); },
+  clank:   () => { tone(1900, 0.07, 'square', 0.05, 900); noise(0.08, 0.1, 5000); },
+  mutate:  () => { tone(200, 0.25, 'sawtooth', 0.05, 700); tone(210, 0.25, 'sawtooth', 0.04, 720, 0.05); },
+  warp:    () => tone(80, 0.5, 'sine', 0.05, 600),
+  die:     () => { noise(0.9, 0.3, 1500); tone(400, 0.9, 'sawtooth', 0.06, 40); },
+  recharge:() => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.12, 'triangle', 0.06, null, i * 0.06)),
+  packet:  () => [880, 1320, 1760].forEach((f, i) => tone(f, 0.08, 'square', 0.04, null, i * 0.05)),
+  power:   () => [523, 784, 1046, 1568].forEach((f, i) => tone(f, 0.1, 'triangle', 0.06, null, i * 0.05)),
+  malus:   () => { tone(400, 0.35, 'sawtooth', 0.06, 90); tone(415, 0.35, 'square', 0.03, 95, 0.04); },
+  emp:     () => { noise(0.6, 0.25, 4000); tone(1600, 0.5, 'sine', 0.07, 60); },
+  absorb:  () => tone(2600, 0.06, 'sine', 0.05, 1800),
+  clear:   () => [392, 523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.16, 'triangle', 0.06, null, i * 0.08)),
+  life:    () => [660, 880, 660, 1320].forEach((f, i) => tone(f, 0.1, 'square', 0.05, null, i * 0.09)),
+  over:    () => [440, 370, 311, 220].forEach((f, i) => tone(f, 0.35, 'triangle', 0.07, null, i * 0.3)),
+};
+
+// ---------- Settings ----------
+// fireMode: 'omni'   -> I/J/K/L fire up/left/down/right independently of movement
+//           'facing' -> SPACE fires in the direction the drone faces (SHIFT strafes)
+// keys:     every action has two slots [primary, alt] holding KeyboardEvent.code values (or null)
+const ACTIONS = [
+  { id: 'up', label: 'MOVE UP' },          { id: 'down', label: 'MOVE DOWN' },
+  { id: 'left', label: 'MOVE LEFT' },      { id: 'right', label: 'MOVE RIGHT' },
+  { id: 'fireUp', label: 'FIRE UP' },      { id: 'fireDown', label: 'FIRE DOWN' },
+  { id: 'fireLeft', label: 'FIRE LEFT' },  { id: 'fireRight', label: 'FIRE RIGHT' },
+  { id: 'fire', label: 'FIRE FORWARD' },   { id: 'strafe', label: 'STRAFE' },
+];
+const DEFAULT_KEYS = {
+  up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
+  fireUp: ['KeyI', null], fireDown: ['KeyK', null], fireLeft: ['KeyJ', null], fireRight: ['KeyL', null],
+  fire: ['Space', null], strafe: ['ShiftLeft', 'ShiftRight'],
+};
+// keys that keep their fixed meaning and cannot be assigned
+const RESERVED = new Set(['Escape', 'Enter', 'NumpadEnter', 'KeyP', 'KeyH', 'KeyO', 'KeyM', 'KeyN',
+  'Backspace', 'Delete', 'Tab', 'MetaLeft', 'MetaRight', 'F5', 'F11', 'F12']);
+const MOVE_ACT = { up: 'up', down: 'down', left: 'left', right: 'right' };
+const FIRE_ACT = { fireUp: 'up', fireDown: 'down', fireLeft: 'left', fireRight: 'right' };
+const MOVE_IDS = ['up', 'left', 'down', 'right'];               // WASD-style display order
+const FIRE_IDS = ['fireUp', 'fireLeft', 'fireDown', 'fireRight'];
+const cloneKeys = k => JSON.parse(JSON.stringify(k));
+
+const settings = { fireMode: 'omni', sound: true, music: 2, keys: cloneKeys(DEFAULT_KEYS) };   // music: index into MUSIC_LEVELS
+try { Object.assign(settings, JSON.parse(localStorage.getItem('circuitSiegeSettings') || '{}')); } catch (e) {}
+(function sanitizeKeys() {
+  const saved = settings.keys;
+  settings.keys = cloneKeys(DEFAULT_KEYS);
+  if (!saved || typeof saved !== 'object') return;
+  for (const a of Object.keys(DEFAULT_KEYS)) {
+    if (!Array.isArray(saved[a])) continue;
+    settings.keys[a] = [0, 1].map(i => typeof saved[a][i] === 'string' && !RESERVED.has(saved[a][i]) ? saved[a][i] : null);
+  }
+})();
+muted = !settings.sound;
+
+let bindMap = {};               // code -> action id
+function rebuildBindings() {
+  bindMap = {};
+  for (const a in settings.keys) for (const c of settings.keys[a]) if (c) bindMap[c] = a;
+}
+rebuildBindings();
+
+function saveSettings() {
+  muted = !settings.sound;
+  rebuildBindings();
+  clearInput();                 // bindings may have changed under held keys
+  localStorage.setItem('circuitSiegeSettings', JSON.stringify(settings));
+}
+
+// ---------- Key names for display ----------
+const KEY_LABELS = {
+  ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Space: 'SPACE',
+  ShiftLeft: 'L-SHIFT', ShiftRight: 'R-SHIFT', ControlLeft: 'L-CTRL', ControlRight: 'R-CTRL',
+  AltLeft: 'L-ALT', AltRight: 'R-ALT', CapsLock: 'CAPS', Backquote: '`', Minus: '-', Equal: '=',
+  BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',',
+  Period: '.', Slash: '/', ContextMenu: 'MENU', PageUp: 'PG UP', PageDown: 'PG DN', Insert: 'INS',
+};
+function keyName(code) {
+  if (!code) return '—';
+  if (KEY_LABELS[code]) return KEY_LABELS[code];
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) {
+    const r = code.slice(6);
+    return 'NUM ' + ({ Add: '+', Subtract: '-', Multiply: '*', Divide: '/', Decimal: '.' }[r] || r);
+  }
+  return code.toUpperCase();
+}
+// "W", "SPACE/L-SHIFT", ...
+function actName(a) {
+  const ks = settings.keys[a].filter(Boolean);
+  for (const m of ['Shift', 'Control', 'Alt']) {                 // L+R pair -> "SHIFT"
+    if (ks.length === 2 && ks.includes(m + 'Left') && ks.includes(m + 'Right')) return m === 'Control' ? 'CTRL' : m.toUpperCase();
+  }
+  return ks.map(keyName).join('/') || 'UNBOUND';
+}
+// group of four directions, e.g. "ARROWS / WASD" or "IJKL"
+function groupName(ids) {
+  const fmt = slot => {
+    const ks = ids.map(a => settings.keys[a][slot]);
+    if (ks.some(k => !k)) return null;
+    if (ks.join() === 'ArrowUp,ArrowLeft,ArrowDown,ArrowRight') return 'ARROWS';
+    const n = ks.map(keyName);
+    return n.every(x => x.length === 1) ? n.join('') : n.join(' ');
+  };
+  const parts = [fmt(0), fmt(1)].filter(Boolean);
+  return parts.length ? parts.join(' / ') : ids.map(a => keyName(settings.keys[a][0] || settings.keys[a][1])).join(' ');
+}
+
+// ---------- Music (original procedural synthwave loop, scheduled ahead on the audio clock) ----------
+const MUSIC_LEVELS = [0, 0.15, 0.26, 0.42];
+const MUSIC_NAMES = ['OFF', 'LOW', 'MED', 'HIGH'];
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+// 8-bar progression in A minor: Am F C G | Dm Am F E
+const PROG = [
+  { bass: 45, tri: [69, 72, 76] },
+  { bass: 41, tri: [69, 72, 77] },
+  { bass: 48, tri: [67, 72, 76] },
+  { bass: 43, tri: [67, 71, 74] },
+  { bass: 38, tri: [69, 74, 77] },
+  { bass: 45, tri: [69, 72, 76] },
+  { bass: 41, tri: [69, 72, 77] },
+  { bass: 40, tri: [68, 71, 76] },
+];
+// lead melody: [step, midi note, length in 16ths] per bar
+const LEAD = [
+  [[0, 76, 3], [3, 74, 1], [4, 72, 2], [6, 69, 2], [8, 72, 4], [12, 76, 4]],
+  [[0, 77, 4], [4, 76, 2], [6, 72, 2], [8, 69, 6], [14, 72, 2]],
+  [[0, 79, 3], [3, 77, 1], [4, 76, 4], [8, 72, 2], [10, 74, 2], [12, 76, 4]],
+  [[0, 74, 6], [6, 71, 2], [8, 67, 4], [12, 71, 2], [14, 74, 2]],
+  [[0, 77, 2], [2, 76, 2], [4, 74, 4], [8, 69, 2], [10, 72, 2], [12, 74, 4]],
+  [[0, 76, 4], [4, 72, 2], [6, 76, 2], [8, 81, 6], [14, 79, 2]],
+  [[0, 77, 3], [3, 76, 1], [4, 74, 2], [6, 72, 2], [8, 69, 4], [12, 72, 4]],
+  [[0, 71, 4], [4, 68, 2], [6, 71, 2], [8, 76, 8]],
+];
+const music = { on: false, gain: null, send: null, delay: null, noiseBuf: null, nextTime: 0, step: 0, loops: 0, bpm: 120, mode: null, level: -1 };
+
+function musicInit(a) {
+  music.gain = a.createGain();
+  music.gain.gain.value = 0.0001;
+  const comp = a.createDynamicsCompressor();
+  comp.threshold.value = -18; comp.ratio.value = 4;
+  music.gain.connect(comp).connect(a.destination);
+  // feedback echo for arp / lead
+  music.send = a.createGain();
+  music.delay = a.createDelay(1.5);
+  const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
+  const fb = a.createGain(); fb.gain.value = 0.32;
+  const wet = a.createGain(); wet.gain.value = 0.28;
+  music.send.connect(music.delay);
+  music.delay.connect(lp);
+  lp.connect(fb).connect(music.delay);
+  lp.connect(wet).connect(music.gain);
+  music.noiseBuf = a.createBuffer(1, a.sampleRate, a.sampleRate);
+  const d = music.noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
+
+function mVoice(type, freq, t, dur, vol, o = {}) {
+  const a = actx;
+  const osc = a.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  if (o.detune) osc.detune.setValueAtTime(o.detune, t);
+  if (o.slideTo) osc.frequency.exponentialRampToValueAtTime(o.slideTo, t + (o.slideTime || dur));
+  const g = a.createGain();
+  const atk = o.attack || 0.005;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + atk);
+  if (o.sustain) {
+    g.gain.setValueAtTime(vol, Math.max(t + atk, t + dur - (o.release || 0.1)));
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  } else {
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  }
+  let node = osc;
+  if (o.cutoff) {
+    const f = a.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(o.cutoff, t);
+    if (o.cutoffEnd) f.frequency.exponentialRampToValueAtTime(o.cutoffEnd, t + dur);
+    f.Q.value = o.q || 1;
+    osc.connect(f); node = f;
+  }
+  node.connect(g); g.connect(music.gain);
+  if (o.send) { const s = a.createGain(); s.gain.value = o.send; g.connect(s); s.connect(music.send); }
+  osc.start(t); osc.stop(t + dur + 0.05);
+}
+
+function mNoise(t, dur, vol, freq, band = false) {
+  const a = actx;
+  const src = a.createBufferSource(); src.buffer = music.noiseBuf;
+  const f = a.createBiquadFilter(); f.type = band ? 'bandpass' : 'highpass'; f.frequency.value = freq;
+  const g = a.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(music.gain);
+  src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+}
+
+function scheduleStep(n, t) {
+  const spb = 60 / music.bpm / 4;            // seconds per 16th
+  const bar = Math.floor(n / 16), s = n % 16, ch = PROG[bar];
+  const play = music.mode === 'play';
+  if (s === 0) music.delay.delayTime.setValueAtTime(spb * 3, t);
+
+  if (play) {
+    // drums
+    if (s % 4 === 0 || (bar % 2 === 1 && s === 10)) mVoice('sine', 150, t, 0.32, 0.45, { slideTo: 42, slideTime: 0.12 });
+    if (s === 4 || s === 12) { mNoise(t, 0.16, 0.2, 1800, true); mVoice('triangle', 200, t, 0.08, 0.1, { slideTo: 120 }); }
+    if (s % 4 === 2) mNoise(t, 0.05, 0.09, 7000);
+    else if (wave >= 3 && s % 2 === 1) mNoise(t, 0.03, 0.035, 8000);
+    // bass: root / octave 8ths with a plucky filter
+    if (s % 2 === 0) mVoice('sawtooth', mtof(ch.bass + (s % 4 === 2 ? 12 : 0)), t, spb * 1.8, 0.14, { cutoff: 900, cutoffEnd: 200, q: 6 });
+  }
+
+  // arpeggio
+  const note = ch.tri[[0, 1, 2, 1][s % 4]] + 12 * (Math.floor(s / 4) % 2);
+  mVoice('square', mtof(note), t, spb * 0.9, play ? 0.03 : 0.025, { cutoff: play ? 2600 : 1600, send: 0.5 });
+
+  // pad
+  if (s === 0) {
+    for (const m of ch.tri) for (const dt of [-9, 9]) {
+      mVoice('sawtooth', mtof(m - 12), t, spb * 16, 0.02, { attack: 0.35, sustain: true, release: 0.3, cutoff: 1100, detune: dt });
+    }
+  }
+
+  // lead: always on the title screen, every other pass in game
+  if (!play || music.loops % 2 === 1) {
+    for (const [st, m, len] of LEAD[bar]) {
+      if (st !== s) continue;
+      mVoice('square', mtof(m), t, spb * len, 0.045, { cutoff: 3200, send: 0.6, attack: 0.01, sustain: true, release: 0.08 });
+      mVoice('sawtooth', mtof(m), t, spb * len, 0.018, { detune: 12, cutoff: 2400, sustain: true, release: 0.08 });
+    }
+  }
+}
+
+function updateMusic() {
+  const a = actx;
+  if (!a || a.state !== 'running') return;
+  if (!music.gain) musicInit(a);
+  const level = MUSIC_LEVELS[settings.music] || 0;
+  const want = level > 0 && state !== 'gameover';
+  const mode = state === 'title' ? 'title' : 'play';
+  music.bpm = mode === 'title' ? 104 : 118 + Math.min(wave - 1, 10) * 2;
+
+  let vol = want ? level : 0;
+  if (paused || (menu && mode === 'play')) vol *= 0.3;
+  else if (state === 'dying') vol *= 0.5;
+  if (vol !== music.level) {
+    music.gain.gain.setTargetAtTime(Math.max(vol, 0.0001), a.currentTime, 0.15);
+    music.level = vol;
+  }
+
+  if (want && (!music.on || mode !== music.mode)) {
+    music.on = true; music.mode = mode; music.step = 0; music.loops = 0;
+    music.nextTime = a.currentTime + 0.08;
+  }
+  if (!want) music.on = false;
+  if (!music.on) return;
+
+  if (music.nextTime < a.currentTime - 0.2) music.nextTime = a.currentTime + 0.05;  // tab was asleep
+  while (music.nextTime < a.currentTime + 0.12) {
+    scheduleStep(music.step, music.nextTime);
+    music.nextTime += 60 / music.bpm / 4;
+    music.step = (music.step + 1) % 128;
+    if (music.step === 0) music.loops++;
+  }
+}
+
+// ---------- Input ----------
+const held = [];               // movement keys, most-recent last
+const fireDirs = [];           // omni fire keys, most-recent last
+let fireHeld = false, shiftHeld = false;
+// arrow keys always navigate menus, in addition to whatever is bound to movement
+const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+function clearInput() { held.length = 0; fireDirs.length = 0; fireHeld = false; shiftHeld = false; }
+const pushKey = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); arr.push(v); };
+const dropKey = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); };
+
+let lastMusic = 2;            // volume to restore when N un-mutes music
+let helpPage = 0;
+const HELP_PAGES = 3;
+let menu = null;               // null | 'help' | 'options' | 'keys'
+let optIdx = 0;
+let keyRow = 0, keyCol = 0, capturing = false, keyMsg = null;
+const KEY_ROWS = ACTIONS.length + 2;   // actions + RESET + BACK
+const OPTIONS = [
+  {
+    label: 'FIRE MODE',
+    value: () => settings.fireMode === 'omni' ? `< OMNI: ${groupName(FIRE_IDS)} >` : `< FACING: ${actName('fire')} >`,
+    desc: () => settings.fireMode === 'omni'
+      ? 'Fire up/left/down/right with their own keys, independent of movement.'
+      : `${actName('fire')} shoots the way you face. Hold ${actName('strafe')} to strafe.`,
+    toggle: () => { settings.fireMode = settings.fireMode === 'omni' ? 'facing' : 'omni'; },
+  },
+  {
+    label: 'CONTROLS',
+    value: () => 'CONFIGURE >',
+    desc: () => 'Assign keys for movement and firing directions.',
+    toggle: dir => { if (dir >= 0) { menu = 'keys'; keyRow = 0; keyCol = 0; capturing = false; keyMsg = null; } },
+  },
+  {
+    label: 'MUSIC',
+    value: () => '< ' + MUSIC_NAMES[settings.music] + ' >',
+    desc: () => 'Background music volume. N toggles music in-game.',
+    toggle: dir => {
+      const n = MUSIC_LEVELS.length;
+      settings.music = dir === 0 ? (settings.music + 1) % n : Math.max(0, Math.min(n - 1, settings.music + dir));
+    },
+  },
+  {
+    label: 'SOUND FX',
+    value: () => settings.sound ? '< ON >' : '< OFF >',
+    desc: () => 'Synthesized sound effects. M toggles this in-game.',
+    toggle: () => { settings.sound = !settings.sound; },
+  },
+  { label: 'BACK', value: () => '', desc: () => '', toggle: () => { menu = null; } },
+];
+
+function openMenu(m) {
+  menu = m; optIdx = 0; helpPage = 0;
+  if (state === 'play' || state === 'dying') paused = true;   // never get ambushed behind a menu
+}
+
+function keysMenuKey(code, d) {
+  const act = ACTIONS[keyRow] && ACTIONS[keyRow].id;
+  if (capturing) {
+    if (code === 'Escape') { capturing = false; return; }
+    if (code === 'Backspace' || code === 'Delete') {
+      settings.keys[act][keyCol] = null; capturing = false; saveSettings(); return;
+    }
+    if (RESERVED.has(code)) { keyMsg = { text: `${keyName(code)} is reserved, pick another key`, t: 2.5, bad: true }; return; }
+    keyMsg = null;
+    for (const a in settings.keys) for (let i = 0; i < 2; i++) {
+      if (settings.keys[a][i] === code && !(a === act && i === keyCol)) {
+        settings.keys[a][i] = null;
+        keyMsg = { text: `${keyName(code)} was removed from ${ACTIONS.find(x => x.id === a).label}`, t: 3 };
+      }
+    }
+    settings.keys[act][keyCol] = code;
+    capturing = false;
+    saveSettings();
+    sfx.cancel();
+    return;
+  }
+  if (code === 'Escape') { menu = 'options'; return; }
+  if (d === 'up') keyRow = (keyRow + KEY_ROWS - 1) % KEY_ROWS;
+  else if (d === 'down') keyRow = (keyRow + 1) % KEY_ROWS;
+  else if ((d === 'left' || d === 'right') && act) keyCol = 1 - keyCol;
+  else if (act && (code === 'Backspace' || code === 'Delete')) { settings.keys[act][keyCol] = null; saveSettings(); }
+  else if (code === 'Enter' || code === 'Space') {
+    if (act) { capturing = true; keyMsg = null; }
+    else if (keyRow === ACTIONS.length) {
+      settings.keys = cloneKeys(DEFAULT_KEYS); saveSettings(); sfx.cancel();
+      keyMsg = { text: 'Controls reset to defaults', t: 2 };
+    } else menu = 'options';
+  }
+}
+
+function menuKey(code, d) {
+  if (menu === 'keys') { keysMenuKey(code, d); return; }
+  if (code === 'Escape' || (menu === 'help' && (code === 'KeyH' || code === 'Enter')) || (menu === 'options' && code === 'KeyO')) {
+    menu = null; return;
+  }
+  if (menu === 'help') {
+    if (d === 'left' || d === 'right') { helpPage = (helpPage + (d === 'right' ? 1 : HELP_PAGES - 1)) % HELP_PAGES; sfx.cancel(); }
+    return;
+  }
+  if (menu !== 'options') return;
+  if (d === 'up') optIdx = (optIdx + OPTIONS.length - 1) % OPTIONS.length;
+  else if (d === 'down') optIdx = (optIdx + 1) % OPTIONS.length;
+  else if (d === 'left' || d === 'right' || code === 'Enter' || code === 'Space') {
+    if (OPTIONS[optIdx].label === 'BACK' && (d === 'left' || d === 'right')) return;
+    OPTIONS[optIdx].toggle(d === 'left' ? -1 : d === 'right' ? 1 : 0);
+    saveSettings();
+    sfx.cancel();
+  }
+}
+
+// game-over screen choices
+let goIdx = 0, goReadyAt = 0;
+const GO_CHOICES = ['CONTINUE', 'RESTART', 'TITLE SCREEN'];
+
+function toTitle() {
+  state = 'title'; paused = false; menu = null;
+  cycle = 1; boardFade = null;
+  enemies = []; bullets = []; particles = []; floaters = []; items = []; fx = {}; rings = []; banner = null;
+  resetPlayer();
+  clearInput();
+}
+
+function gameOverKey(code, d, repeat) {
+  if (d === 'up' || d === 'down') { goIdx = (goIdx + (d === 'down' ? 1 : GO_CHOICES.length - 1)) % GO_CHOICES.length; sfx.cancel(); return true; }
+  if (repeat || time < goReadyAt) return code === 'Enter' || code === 'Space' || code === 'Escape';
+  if (code === 'Enter' || code === 'Space') { [continueGame, newGame, toTitle][goIdx](); return true; }
+  if (code === 'Escape') { toTitle(); return true; }
+  return false;
+}
+
+// Shared by keyboard and gamepad (the pad sends virtual key codes for menu actions).
+function handleKeyDown(code, repeat = false) {
+  const act = bindMap[code];
+  if (menu) { if (!repeat) menuKey(code, ARROWS[code] || MOVE_ACT[act]); return; }
+  if (state === 'gameover' && gameOverKey(code, ARROWS[code] || MOVE_ACT[act], repeat)) return;
+  if (state === 'title' && code === 'Space') { if (!repeat) newGame(); return; }
+  if (state === 'play' || state === 'dying') {
+    if (MOVE_ACT[act]) pushKey(held, MOVE_ACT[act]);
+    if (FIRE_ACT[act]) pushKey(fireDirs, FIRE_ACT[act]);
+    if (act === 'fire') fireHeld = true;
+    if (act === 'strafe') shiftHeld = true;
+  }
+  if (repeat) return;
+  if (code === 'Enter' && state === 'title') newGame();
+  if (code === 'KeyH') openMenu('help');
+  if (code === 'KeyO') openMenu('options');
+  if ((code === 'KeyP' || code === 'Escape') && (state === 'play' || state === 'dying')) paused = !paused;
+  if (code === 'KeyM') { settings.sound = !settings.sound; saveSettings(); }
+  if (code === 'KeyN') {
+    if (settings.music > 0) { lastMusic = settings.music; settings.music = 0; }
+    else settings.music = lastMusic || 2;
+    saveSettings();
+  }
+}
+
+addEventListener('keydown', ev => {
+  ac();
+  pad.lastUsed = false; touch.lastUsed = false;
+  const act = bindMap[ev.code];
+  if (act || ARROWS[ev.code] || ev.code === 'Space' || (menu === 'keys' && capturing)) ev.preventDefault();
+  handleKeyDown(ev.code, ev.repeat);
+});
+addEventListener('keyup', ev => {
+  const act = bindMap[ev.code];
+  if (MOVE_ACT[act]) dropKey(held, MOVE_ACT[act]);
+  if (FIRE_ACT[act]) dropKey(fireDirs, FIRE_ACT[act]);
+  if (act === 'fire') fireHeld = false;
+  if (act === 'strafe') shiftHeld = false;
+});
+addEventListener('blur', () => {
+  clearInput();
+  if (state === 'play') paused = true;
+});
+
+// ---------- Gamepad (standard mapping: Xbox / PlayStation / most USB pads) ----------
+//  D-pad / left stick ... move (and navigate menus)
+//  Omni mode ............ right stick, or the face-button diamond Y/X/A/B = fire up/left/down/right
+//  Facing mode .......... A, RB or RT fire forward; LB or LT strafe
+//  START ................ start / pause / resume      BACK (SELECT/SHARE) ... options
+//  Menus ................ A confirm, B back; on title or pause screen Y = how to play, X = options
+const pad = { connected: false, lastUsed: false, move: null, fire: null, fireBtn: false, strafe: false, prev: {}, navDir: null, navT: 0 };
+let toast = null;               // { text, until } short message under the HUD
+const PAD_DEAD = 0.5;
+const NAV_CODE = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+
+function stickDir(x, y) {
+  if (Math.max(Math.abs(x), Math.abs(y)) < PAD_DEAD) return null;
+  return Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+}
+
+addEventListener('gamepadconnected', e => {
+  toast = { text: 'CONTROLLER CONNECTED', until: time + 2.5 };
+});
+addEventListener('gamepaddisconnected', () => {
+  toast = { text: 'CONTROLLER DISCONNECTED', until: time + 2.5 };
+  if (state === 'play' && !menu) paused = true;
+});
+
+function pollGamepad(dt) {
+  const list = navigator.getGamepads ? navigator.getGamepads() : [];
+  let gp = null;
+  for (const g of list) if (g && g.connected) { gp = g; break; }
+  pad.move = pad.fire = null; pad.fireBtn = pad.strafe = false;
+  if (!gp) { pad.connected = false; pad.prev = {}; return; }
+  pad.connected = true;
+
+  const btn = i => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); };
+  const ax = i => gp.axes[i] || 0;
+  const now = {
+    a: btn(0), b: btn(1), x: btn(2), y: btn(3), lb: btn(4), rb: btn(5), lt: btn(6), rt: btn(7),
+    back: btn(8), start: btn(9), up: btn(12), down: btn(13), left: btn(14), right: btn(15),
+  };
+  const prev = pad.prev;
+  const pressed = k => now[k] && !prev[k];   // rising edge since last poll
+  pad.prev = now;
+
+  const dpad = now.up ? 'up' : now.down ? 'down' : now.left ? 'left' : now.right ? 'right' : null;
+  const move = dpad || stickDir(ax(0), ax(1));
+  const rstick = stickDir(ax(2), ax(3));
+  const face = now.y ? 'up' : now.a ? 'down' : now.x ? 'left' : now.b ? 'right' : null;
+  if (move || rstick || Object.values(now).some(Boolean)) { pad.lastUsed = true; touch.lastUsed = false; ac(); }
+
+  const inGame = (state === 'play' || state === 'dying') && !paused && !menu;
+  if (inGame) {
+    pad.move = move;
+    if (settings.fireMode === 'omni') pad.fire = rstick || face;
+    else pad.fireBtn = now.a || now.rb || now.rt;
+    pad.strafe = now.lb || now.lt;
+    pad.navDir = null;
+    if (pressed('start')) handleKeyDown('KeyP');
+    if (pressed('back')) handleKeyDown('KeyO');
+    return;
+  }
+
+  // ---- screens & menus ----
+  if (menu === 'keys' && capturing) { if (pressed('b')) handleKeyDown('Escape'); return; }  // pad can't bind keys
+  if (menu || state === 'gameover') {
+    // navigation with auto-repeat while held
+    if (move) {
+      if (move !== pad.navDir) { pad.navDir = move; pad.navT = 0.4; handleKeyDown(NAV_CODE[move]); }
+      else if ((pad.navT -= dt) <= 0) { pad.navT = 0.13; handleKeyDown(NAV_CODE[move]); }
+    } else pad.navDir = null;
+  }
+  if (menu) {
+    if (pressed('a')) handleKeyDown('Enter');
+    if (pressed('b') || pressed('start')) handleKeyDown('Escape');
+    return;
+  }
+  if (state === 'gameover') {
+    if (pressed('a') || pressed('start')) handleKeyDown('Enter');
+    if (pressed('b')) handleKeyDown('Escape');
+  } else if (state === 'title') {
+    if (pressed('a') || pressed('start')) handleKeyDown('Enter');
+  } else if (paused) {
+    if (pressed('a') || pressed('start') || pressed('b')) handleKeyDown('KeyP');
+  }
+  if (state === 'title' || paused) {
+    if (pressed('y')) handleKeyDown('KeyH');
+    if (pressed('x') || pressed('back')) handleKeyDown('KeyO');
+  }
+}
+
+// ---------- Touch controls (phones / tablets only) ----------
+//  Left stick ......... move (and navigate menus)
+//  Right stick ........ omni fire in the stick's direction
+//  FIRE / STRAFE ...... facing mode
+//  OK / BACK .......... menus, title and game-over screen (tap the game screen to start, too)
+//  Top bar ............ pause, how to play, options, fullscreen
+const touch = { enabled: false, lastUsed: false, move: null, fire: null, fireBtn: false, strafe: false, navDir: null, navT: 0, ui: '' };
+const $ = id => document.getElementById(id);
+
+function enableTouch() {
+  if (touch.enabled) return;
+  touch.enabled = true;
+  document.body.classList.add('touch');
+}
+// Only devices whose primary pointer is a finger get the controls up front;
+// anything else gets them the first time the screen is actually touched.
+if (window.matchMedia && matchMedia('(pointer: coarse)').matches) { enableTouch(); touch.lastUsed = true; }
+addEventListener('touchstart', () => { enableTouch(); touch.lastUsed = true; pad.lastUsed = false; ac(); }, { passive: true });
+
+function stickDirFrom(dx, dy, r) {
+  if (Math.hypot(dx, dy) < r * 0.28) return null;
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+}
+function makeStick(el, onDir) {
+  const knob = el.querySelector('.knob');
+  let id = null;
+  const update = ev => {
+    const r = el.getBoundingClientRect(), R = r.width / 2;
+    let dx = ev.clientX - (r.left + R), dy = ev.clientY - (r.top + R);
+    const m = Math.hypot(dx, dy);
+    if (m > R) { dx *= R / m; dy *= R / m; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    onDir(stickDirFrom(dx, dy, R));
+  };
+  el.addEventListener('pointerdown', ev => {
+    ev.preventDefault(); ac(); touch.lastUsed = true;
+    id = ev.pointerId;
+    try { el.setPointerCapture(id); } catch (e) {}
+    update(ev);
+  });
+  el.addEventListener('pointermove', ev => { if (ev.pointerId === id) update(ev); });
+  const end = ev => { if (ev.pointerId !== id) return; id = null; knob.style.transform = ''; onDir(null); };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+function holdButton(el, onChange) {
+  const set = (v, ev) => { ev.preventDefault(); el.classList.toggle('on', v); onChange(v); };
+  el.addEventListener('pointerdown', ev => { ac(); touch.lastUsed = true; try { el.setPointerCapture(ev.pointerId); } catch (e) {} set(true, ev); });
+  el.addEventListener('pointerup', ev => set(false, ev));
+  el.addEventListener('pointercancel', ev => set(false, ev));
+}
+function tapButton(el, fn) {
+  el.addEventListener('pointerdown', ev => { ev.preventDefault(); ac(); touch.lastUsed = true; el.classList.add('on'); fn(); });
+  const off = () => el.classList.remove('on');
+  el.addEventListener('pointerup', off);
+  el.addEventListener('pointercancel', off);
+}
+
+makeStick($('lstick'), d => { touch.move = d; });
+makeStick($('rstick'), d => { touch.fire = d; });
+holdButton($('bfire'), v => { touch.fireBtn = v; });
+holdButton($('bstrafe'), v => { touch.strafe = v; });
+tapButton($('bok'), () => handleKeyDown(paused && !menu ? 'KeyP' : 'Enter'));   // OK also resumes from pause
+tapButton($('bback'), () => handleKeyDown('Escape'));
+for (const b of document.querySelectorAll('#tbar button[data-k]')) tapButton(b, () => handleKeyDown(b.dataset.k));
+tapButton($('bfs'), () => {
+  const d = document.documentElement;
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (d.requestFullscreen) d.requestFullscreen().catch(() => {});
+});
+// tapping the game screen starts the game / resumes from pause
+cv.addEventListener('pointerdown', ev => {
+  if (!touch.enabled || ev.pointerType === 'mouse') return;
+  ac(); touch.lastUsed = true;
+  if (state === 'title' && !menu) handleKeyDown('Enter');
+  else if (paused && !menu) handleKeyDown('KeyP');
+});
+
+// called every frame: show the right buttons for the current screen, and use the
+// left stick to navigate menus with auto-repeat (like the gamepad D-pad)
+function updateTouch(dt) {
+  if (!touch.enabled) return;
+  const inGame = (state === 'play' || state === 'dying') && !paused && !menu;
+  const ui = inGame ? (settings.fireMode === 'omni' ? 'omni' : 'facing') : 'menu';
+  if (ui !== touch.ui) {
+    touch.ui = ui;
+    $('rstick').classList.toggle('hide', ui !== 'omni');
+    $('bfire').classList.toggle('hide', ui !== 'facing');
+    $('bstrafe').classList.toggle('hide', ui !== 'facing');
+    $('bok').classList.toggle('hide', ui !== 'menu');
+    $('bback').classList.toggle('hide', ui !== 'menu');
+    if (ui === 'menu') { touch.fire = null; touch.fireBtn = touch.strafe = false; }
+  }
+  if (!inGame && (menu || state === 'gameover') && !(menu === 'keys' && capturing)) {
+    const mv = touch.move;
+    if (mv) {
+      if (mv !== touch.navDir) { touch.navDir = mv; touch.navT = 0.4; handleKeyDown(NAV_CODE[mv]); }
+      else if ((touch.navT -= dt) <= 0) { touch.navT = 0.15; handleKeyDown(NAV_CODE[mv]); }
+    } else touch.navDir = null;
+  } else touch.navDir = null;
+}
+
+// which input the on-screen hints should describe
+const inputMode = () => touch.lastUsed ? 'touch' : pad.lastUsed ? 'pad' : 'kb';
+
+// ---------- Palettes ----------
+// Each system cycle (every time a Daemon is destroyed and its replacement wraps back to a
+// Glitch) shifts to the next palette. Board = highest cycle reached; each intruder is drawn
+// in the palette of its own cycle, so its colors tell you how many hits it takes.
+const PALETTES = [
+  { name: 'NEON',        bg: '#040912', trace: '0,255,210',  chipTop: '#0f2238', chipBot: '#091626', chipLine: '60,140,200', label: '120,180,230',
+    enemy: { glitch: '#ff3b5c', alt: 'rgba(0,200,255,0.5)', corruptor: '#ff4dff', spectre: '#3dff8a', sentinel: '#9d7bff', daemon: '#f4f4ff', shard: '#ffa630' },
+    eye: '#ff2d55', bolt: '#ff8aa0' },
+  { name: 'INFERNO',     bg: '#0d0503', trace: '255,120,40', chipTop: '#2a1208', chipBot: '#180904', chipLine: '200,90,40',  label: '230,150,110',
+    enemy: { glitch: '#ffd23d', alt: 'rgba(255,40,0,0.55)', corruptor: '#ff6a1a', spectre: '#ff3b3b', sentinel: '#ff8fd0', daemon: '#fff2d0', shard: '#ffe9a8' },
+    eye: '#00e0ff', bolt: '#ffe08a' },
+  { name: 'TOXIC',       bg: '#030a03', trace: '140,255,60', chipTop: '#0f2410', chipBot: '#081408', chipLine: '80,180,60',  label: '150,220,120',
+    enemy: { glitch: '#c6ff3d', alt: 'rgba(255,0,180,0.5)', corruptor: '#3dffc0', spectre: '#f0ff8a', sentinel: '#ffc23d', daemon: '#ffffff', shard: '#7dff3d' },
+    eye: '#ff3df0', bolt: '#e6ff9a' },
+  { name: 'ULTRAVIOLET', bg: '#07030f', trace: '190,90,255', chipTop: '#1c0f33', chipBot: '#0f0820', chipLine: '140,80,220', label: '190,150,240',
+    enemy: { glitch: '#ff5cf0', alt: 'rgba(80,255,200,0.5)', corruptor: '#8f6bff', spectre: '#5cc8ff', sentinel: '#ffb35c', daemon: '#ffffff', shard: '#ff9ef5' },
+    eye: '#ffe14d', bolt: '#f0b0ff' },
+];
+const palFor = c => PALETTES[(Math.max(1, c) - 1) % PALETTES.length];
+const ecolor = e => palFor(e.cycle || 1).enemy[e.type];
+
+// ---------- Background (pre-rendered circuit board, one per palette) ----------
+const boards = [];
+function buildBoard(pal) {
+  const cv2 = document.createElement('canvas');
+  cv2.width = W; cv2.height = H;
+  const g = cv2.getContext('2d');
+  let seed = 1337;
+  const srand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const tr = a => `rgba(${pal.trace},${a})`;
+
+  g.fillStyle = pal.bg;
+  g.fillRect(0, 0, W, H);
+
+  // faint dot texture
+  g.fillStyle = `rgba(${pal.chipLine},0.1)`;
+  for (let y = 0; y < H; y += 6) for (let x = 0; x < W; x += 6) g.fillRect(x, y, 1, 1);
+
+  // lanes (traces)
+  const top = sy(0), bot = sy(NY - 1), left = sx(0), right = sx(NX - 1);
+  g.lineCap = 'round';
+  g.strokeStyle = tr(0.05); g.lineWidth = LW;
+  for (let i = 0; i < NX; i++) { g.beginPath(); g.moveTo(sx(i), top); g.lineTo(sx(i), bot); g.stroke(); }
+  for (let j = 0; j < NY; j++) { g.beginPath(); g.moveTo(left, sy(j)); g.lineTo(right, sy(j)); g.stroke(); }
+  g.strokeStyle = tr(0.22); g.lineWidth = 1;
+  for (let i = 0; i < NX; i++) { g.beginPath(); g.moveTo(sx(i) + 0.5, top); g.lineTo(sx(i) + 0.5, bot); g.stroke(); }
+  for (let j = 0; j < NY; j++) { g.beginPath(); g.moveTo(left, sy(j) + 0.5); g.lineTo(right, sy(j) + 0.5); g.stroke(); }
+
+  // vias at intersections
+  g.fillStyle = tr(0.18);
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) { g.beginPath(); g.arc(sx(i), sy(j), 3, 0, Math.PI * 2); g.fill(); }
+
+  // chips between lanes
+  const labels = ['U1', 'U7', 'IC3', 'R12', 'Q4', 'C9', 'X2', 'U13', 'MCU', 'RAM', 'IO', 'D5', 'L3', 'K8'];
+  const pad = LW / 2 + 4;
+  for (let i = 0; i < NX - 1; i++) for (let j = 0; j < NY - 1; j++) {
+    const x0 = sx(i) + pad, y0 = sy(j) + pad, w = CELL - pad * 2, h = CELL - pad * 2;
+    g.fillStyle = 'rgba(170,190,210,0.25)';
+    const pins = 4;
+    for (let k = 0; k < pins; k++) {
+      const t = (k + 0.5) / pins;
+      g.fillRect(x0 + t * w - 1.5, y0 - 3, 3, 3);
+      g.fillRect(x0 + t * w - 1.5, y0 + h, 3, 3);
+    }
+    const grd = g.createLinearGradient(x0, y0, x0, y0 + h);
+    grd.addColorStop(0, pal.chipTop); grd.addColorStop(1, pal.chipBot);
+    g.fillStyle = grd;
+    g.strokeStyle = `rgba(${pal.chipLine},0.45)`;
+    g.lineWidth = 1;
+    roundRect(g, x0, y0, w, h, 3); g.fill(); g.stroke();
+    g.fillStyle = `rgba(${pal.chipLine},0.35)`;
+    g.beginPath(); g.arc(x0 + 5, y0 + 5, 1.6, 0, Math.PI * 2); g.fill();
+    if (srand() < 0.55) {
+      g.fillStyle = `rgba(${pal.label},0.28)`;
+      g.font = '8px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(labels[Math.floor(srand() * labels.length)], x0 + w / 2, y0 + h / 2);
+    } else {
+      g.strokeStyle = tr(0.10);
+      g.beginPath();
+      g.moveTo(x0 + 6, y0 + h - 7); g.lineTo(x0 + w / 2, y0 + h - 7); g.lineTo(x0 + w / 2, y0 + 8); g.lineTo(x0 + w - 6, y0 + 8);
+      g.stroke();
+    }
+  }
+
+  // board frame
+  g.strokeStyle = tr(0.25); g.lineWidth = 2;
+  roundRect(g, left - LW, top - LW, right - left + LW * 2, bot - top + LW * 2, 8); g.stroke();
+  return cv2;
+}
+function boardFor(c) {
+  const i = (Math.max(1, c) - 1) % PALETTES.length;
+  return boards[i] || (boards[i] = buildBoard(PALETTES[i]));
+}
+let cycle = 1;                       // highest system cycle reached this game
+let boardFade = null;                // { from: canvas, t: seconds left } while the board recolors
+function setCycle(c) {
+  if (c === cycle) return;
+  boardFade = { from: boardFor(cycle), t: 1.2 };
+  cycle = c;
+}
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+
+// ---------- Game state ----------
+let state = 'title';   // title | play | dying | gameover
+let paused = false;
+let score = 0, hi = +(localStorage.getItem('circuitSiegeHi') || 0), lives = 3, wave = 1, nextLife = 10000;
+let player, enemies = [], bullets = [], particles = [], floaters = [];
+let core = { ready: true, cd: 0 }, items = [], itemTimer = 8, fx = {}, rings = [];
+let waveInfo = null, banner = null, shake = 0, time = 0, deathTimer = 0;
+
+function newGame() {
+  score = 0; lives = 3; nextLife = 10000;
+  cycle = 1; boardFade = null;
+  enemies = []; bullets = []; particles = []; floaters = [];
+  core = { ready: true, cd: 0 }; items = []; itemTimer = 8; fx = {}; rings = [];
+  resetPlayer();
+  startWave(1);
+  state = 'play'; paused = false;
+  clearInput();
+}
+
+// Continue after game over: replay the wave you died on, keeping the system cycle,
+// with a fresh set of drones. The score starts again from zero.
+function continueGame() {
+  const w = wave;
+  score = 0; lives = 3; nextLife = 10000;
+  boardFade = null;
+  enemies = []; bullets = []; particles = []; floaters = [];
+  core = { ready: true, cd: 0 }; items = []; itemTimer = 8; fx = {}; rings = [];
+  resetPlayer();
+  startWave(w);
+  banner.sub = `CONTINUE · CYCLE ${cycle}`;
+  state = 'play'; paused = false;
+  clearInput();
+}
+
+function resetPlayer() {
+  player = { gx: CX, gy: CY, dir: null, face: 'up', speed: 4.2, ammo: MAX_AMMO, inv: 2.5, fireCd: 0 };
+}
+
+function startWave(n) {
+  wave = n;
+  const c = cycleForWave(n);
+  if (c !== cycle) {
+    setCycle(c);
+    sfx.mutate();
+    toast = { text: `SYSTEM CYCLE ${c}: ${palFor(c).name} · INTRUDERS TAKE ${c} HITS`, until: time + 3.5 };
+  }
+  waveInfo = {
+    total: 8 + 2 * ((n - 1) % TIERS.length) + 2 * (c - 1),
+    spawned: 0,
+    timer: 2.0,
+    maxAlive: Math.min(3 + Math.floor(n / 2), 8),
+    queue: [],                       // replacements waiting to warp in
+    clearT: 0,
+  };
+  const cap = maxTier();
+  const sub = n === 1 ? 'DEFEND THE BOARD'
+    : cap === 1 ? `CYCLE ${c} · INTRUDERS TAKE ${c} HITS`
+    : (c === 1 ? 'NEW THREAT: ' : 'MAX THREAT: ') + ETYPES[TIERS[cap - 1]].name;
+  banner = { text: 'WAVE ' + n, sub, t: 2.2 };
+  bullets = bullets.filter(b => b.owner === 'p');
+}
+
+function addScore(n, x, y, color = '#fff') {
+  score += n;
+  if (x !== undefined) floaters.push({ x, y, text: '' + n, t: 1, color });
+  if (score >= nextLife) {
+    nextLife += 10000; lives++;
+    sfx.life();
+    floaters.push({ x: sx(player.gx), y: sy(player.gy) - 20, text: '1UP', t: 1.5, color: '#7fffb0' });
+  }
+  if (score > hi) { hi = score; localStorage.setItem('circuitSiegeHi', hi); }
+}
+
+function burst(x, y, color, n = 18, spd = 160, life = 0.6) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = rand(spd * 0.3, spd);
+    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(life * 0.5, life), max: life, color, size: rand(1.5, 3) });
+  }
+}
+
+// ---------- Enemies ----------
+// Five intruder levels. Destroying an intruder replaces it with ONE intruder of the next
+// level (warping in at the edge). The wave sets the highest level replacements reach.
+// Once Daemons are unlocked, a destroyed Daemon is replaced by a Glitch of the next CYCLE:
+// every intruder takes as many hits as its cycle number, and each cycle has its own palette.
+const TIERS = ['glitch', 'spectre', 'sentinel', 'daemon', 'corruptor'];
+const ETYPES = {
+  //           level    name              points  fires  speed×  +chase  fire-delay×
+  glitch:    { tier: 1, name: 'GLITCH',    pts: 100, fire: true,  speed: 1.0,  chase: 0,    fireMul: 1.0 },
+  spectre:   { tier: 2, name: 'SPECTRE',   pts: 150, fire: true,  speed: 1.2,  chase: 0.1,  fireMul: 0.8 },
+  sentinel:  { tier: 3, name: 'SENTINEL',  pts: 250, fire: true,  speed: 0.85, chase: 0.05, fireMul: 0.9 },
+  daemon:    { tier: 4, name: 'DAEMON',    pts: 400, fire: true,  speed: 1.6,  chase: 0.3,  fireMul: 0.45, boltMul: 1.3 },
+  corruptor: { tier: 5, name: 'CORRUPTOR', pts: 650, fire: true,  speed: 1.35, chase: 0.15, fireMul: 0.55 },
+  shard:     { tier: 0, name: 'SHARD',     pts: 50,  fire: false, speed: 1,    chase: 0,    fireMul: 1 },
+};
+const HIT_PTS = 10;                               // points for a hit that doesn't destroy
+const SPECTRE_SOLID = 2.0, SPECTRE_CYCLE = 3.2;   // solid for 2s, phased for 1.2s
+// Waves line up with the levels: wave 1 = Glitches only ... wave 5 = up to Daemon,
+// then wave 6 starts over at Glitch in the next system cycle (2 hits each), and so on.
+const maxTier = () => ((wave - 1) % TIERS.length) + 1;
+const cycleForWave = n => Math.floor((n - 1) / TIERS.length) + 1;
+
+function setTier(e, tier, cyc) {
+  const T = ETYPES[TIERS[tier - 1]];
+  e.type = TIERS[tier - 1];
+  e.cycle = cyc;
+  e.speed = Math.min(e.baseSpeed * T.speed, 5);
+  e.chase = Math.min(0.95, e.baseChase + T.chase);
+  e.hp = e.maxHp = cyc;
+  e.phaseT = 0; e.phased = false;
+  e.morph = 0;
+}
+
+// what replaces a destroyed intruder: the next level, up to this wave's cap
+function nextOf(e) {
+  const t = ETYPES[e.type].tier;
+  return { tier: Math.min(t + 1, maxTier()), cycle: e.cycle };
+}
+
+// fresh (non-replacement) intruders start low; on the Sentinel and Daemon waves some start higher
+function freshTier() { return 1 + Math.floor(Math.random() * Math.max(1, maxTier() - 2)); }
+
+function spawnEnemy(spec) {
+  const nodes = [];
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
+    if (i !== 0 && j !== 0 && i !== NX - 1 && j !== NY - 1) continue;
+    if (Math.abs(i - player.gx) + Math.abs(j - player.gy) < 5) continue;
+    if (enemies.some(e => Math.hypot(e.gx - i, e.gy - j) < 1)) continue;
+    nodes.push([i, j]);
+  }
+  if (!nodes.length) return false;
+  const [gx, gy] = pick(nodes);
+  const e = {
+    gx, gy, dir: null,
+    baseSpeed: Math.min(1.6 + wave * 0.15, 3.6),
+    baseChase: Math.min(0.3 + wave * 0.05, 0.75),
+    warp: 0.9,
+    fireCd: rand(1, 2.5),
+    seed: Math.random() * 100,
+  };
+  setTier(e, spec ? spec.tier : freshTier(), spec ? spec.cycle : cycle);
+  enemies.push(e);
+  sfx.warp();
+  return true;
+}
+
+function chooseEnemyDir(e) {
+  const opts = DIR_LIST.filter(d => canGo(e, d));
+  let o2 = opts.filter(d => d !== OPP[e.dir]);
+  if (!o2.length) o2 = opts;
+  if (!o2.length) return null;
+  if (Math.random() < e.chase) {
+    const dx = player.gx - e.gx, dy = player.gy - e.gy;
+    const prefs = [];
+    const h = dx > 0.1 ? 'right' : dx < -0.1 ? 'left' : null;
+    const v = dy > 0.1 ? 'down' : dy < -0.1 ? 'up' : null;
+    if (Math.abs(dx) >= Math.abs(dy)) { if (h) prefs.push(h); if (v) prefs.push(v); }
+    else { if (v) prefs.push(v); if (h) prefs.push(h); }
+    for (const p of prefs) if (o2.includes(p)) return p;
+  }
+  return pick(o2);
+}
+
+function hitEnemy(e, idx) {
+  const t = ETYPES[e.type];
+  const x = sx(e.gx), y = sy(e.gy);
+  const col = ecolor(e);
+  if (e.hp > 1) {                         // hardened intruder absorbs the hit
+    e.hp--; e.morph = 0.25;
+    burst(x, y, '#ffffff', 8, 140, 0.3);
+    burst(x, y, col, 6, 120, 0.4);
+    addScore(HIT_PTS);
+    sfx.clank();
+    return;
+  }
+  const pts = t.pts * (e.cycle || 1);
+  addScore(pts, x, y - 10, col);
+  const big = e.type === 'daemon';
+  burst(x, y, col, big ? 40 : 22, big ? 260 : 200, big ? 0.9 : 0.6);
+  burst(x, y, '#ffffff', 6, 90, 0.3);
+  enemies.splice(idx, 1);
+  if (t.tier > 0) waveInfo.queue.push(nextOf(e));   // queue its replacement
+  if (e.type === 'corruptor') {
+    sfx.split();
+    // splits into two shards moving apart along its lane
+    let dirs;
+    if (atNode(e)) dirs = DIR_LIST.filter(d => canGo(e, d)).sort(() => Math.random() - 0.5).slice(0, 2);
+    else if (isInt(e.gy)) dirs = ['left', 'right'];
+    else dirs = ['up', 'down'];
+    for (const d of dirs) {
+      enemies.push({
+        type: 'shard', gx: e.gx, gy: e.gy, dir: d,
+        speed: Math.min(3.4 + wave * 0.1, 4.6), warp: 0, fireCd: 99, hp: 1, maxHp: 1,
+        cycle: e.cycle, chase: 0.5, seed: Math.random() * 100, morph: 0,
+      });
+    }
+  } else {
+    sfx.hit();
+  }
+  shake = Math.max(shake, big ? 9 : 4);
+}
+
+function enemyFire(e, d, mul = 1, quiet = false) {
+  if (!canFire(e, d)) return;
+  const [dx, dy] = DIRS[d];
+  bullets.push({ gx: e.gx + dx * 0.3, gy: e.gy + dy * 0.3, dx, dy, speed: Math.min((5 + wave * 0.35) * mul, 11), owner: 'e', fast: mul > 1, color: palFor(e.cycle).bolt });
+  if (!quiet) sfx.eshoot();
+}
+
+// ---------- Pickups: bonuses and hazards ----------
+// Bonuses (round frames) help you; hazards (red diamonds) hurt you. Shoot a hazard to destroy it.
+const ITEMS = {
+  data:    { name: 'DATA',    good: true,  color: '#ffe14d', weight: 22,          tag: '+PTS',     info: 'Bonus points: 250 + 50 x wave.' },
+  shield:  { name: 'SHIELD',  good: true,  color: '#5cc8ff', weight: 12, dur: 8,  tag: '8 SEC',    info: 'Blocks every bolt and ram for 8 seconds.' },
+  rapid:   { name: 'RAPID',   good: true,  color: '#ff9f1a', weight: 12, dur: 8,  tag: '8 SEC',    info: 'Double fire rate, 6 shots, no charge used.' },
+  freeze:  { name: 'FREEZE',  good: true,  color: '#bff4ff', weight: 8,  dur: 4,  tag: '4 SEC',    info: 'Intruders and their bolts freeze solid.' },
+  emp:     { name: 'EMP',     good: true,  color: '#c38bff', weight: 7,           tag: 'HIT ALL',  info: 'Wipes all enemy bolts and hits every intruder.' },
+  life:    { name: '1UP',     good: true,  color: '#7fffb0', weight: 3,           tag: '+DRONE',   info: 'An extra drone.' },
+  drain:   { name: 'DRAIN',   good: false, color: '#ff4040', weight: 8,           tag: '-50% CHG', info: 'Halves your charge.' },
+  slug:    { name: 'SLUG',    good: false, color: '#ff4040', weight: 8,  dur: 6,  tag: 'SLOW 6s',  info: 'Your drone moves at half speed.' },
+  frenzy:  { name: 'FRENZY',  good: false, color: '#ff4040', weight: 8,  dur: 6,  tag: 'FAST FOES', info: 'Intruders move and fire faster.' },
+  lockout: { name: 'LOCKOUT', good: false, color: '#ff4040', weight: 6,  dur: 12, tag: 'CORE OFF', info: 'The recharge core shuts down for 12s.' },
+};
+const GOOD_ITEMS = Object.keys(ITEMS).filter(k => ITEMS[k].good);
+const BAD_ITEMS = Object.keys(ITEMS).filter(k => !ITEMS[k].good);
+const ITEM_LIFE = 8, MAX_ITEMS = 2;
+const fxOn = k => (fx[k] || 0) > 0;
+
+function spawnItem() {
+  const keys = Object.keys(ITEMS);
+  let r = Math.random() * keys.reduce((a, k) => a + ITEMS[k].weight, 0), kind = keys[0];
+  for (const k of keys) { r -= ITEMS[k].weight; if (r <= 0) { kind = k; break; } }
+  for (let tries = 0; tries < 30; tries++) {
+    const gx = Math.floor(rand(0, NX)), gy = Math.floor(rand(0, NY));
+    if ((gx === CX && gy === CY) || Math.hypot(gx - player.gx, gy - player.gy) < 3) continue;
+    if (items.some(it => it.gx === gx && it.gy === gy)) continue;
+    items.push({ kind, gx, gy, t: ITEM_LIFE });
+    return;
+  }
+}
+
+function applyItem(it) {
+  const I = ITEMS[it.kind], x = sx(it.gx), y = sy(it.gy);
+  burst(x, y, I.color, 22, 150);
+  floaters.push({ x, y: y - 16, text: I.name, t: 1.3, color: I.color });
+  if (I.dur) fx[it.kind] = I.dur;
+  switch (it.kind) {
+    case 'data': addScore(250 + wave * 50, x, y - 30, I.color); break;
+    case 'emp': {
+      rings.push({ x: sx(player.gx), y: sy(player.gy), r: 0, t: 0.6, color: I.color });
+      bullets = bullets.filter(b => b.owner === 'p');
+      for (const e of [...enemies]) {
+        const i = enemies.indexOf(e);
+        if (i >= 0 && e.warp <= 0) hitEnemy(e, i);
+      }
+      sfx.emp(); shake = Math.max(shake, 8);
+      break;
+    }
+    case 'life': lives++; sfx.life(); break;
+    case 'drain': player.ammo = Math.floor(player.ammo / 2); break;
+    case 'lockout': core.ready = false; core.cd = Math.max(core.cd, 0.01); break;
+  }
+  if (it.kind !== 'emp' && it.kind !== 'life') (I.good ? sfx.power : sfx.malus)();
+}
+
+// ---------- Player ----------
+function updatePlayer(dt) {
+  const p = player;
+  p.fireCd -= dt;
+  p.inv -= dt;
+  const want = held[held.length - 1] || pad.move || touch.move;
+  if (want) {
+    if (!atNode(p)) {
+      const [dx] = DIRS[want];
+      const onHoriz = isInt(p.gy);   // mid-segment: on exactly one lane
+      const along = dx ? onHoriz : !onHoriz;
+      if (along) p.dir = want;
+      else if (!p.dir) {
+        // stopped mid-lane, wants to turn: head to the nearest intersection
+        if (onHoriz) p.dir = (p.gx - Math.floor(p.gx)) < 0.5 ? 'left' : 'right';
+        else p.dir = (p.gy - Math.floor(p.gy)) < 0.5 ? 'up' : 'down';
+      }
+    }
+    stepMove(p, p.speed * (fxOn('slug') ? 0.5 : 1) * dt, e => canGo(e, want) ? want : null);
+    // facing is locked while strafing (facing mode) or while holding a fire key (omni mode)
+    const lockFace = settings.fireMode === 'facing' ? (shiftHeld || pad.strafe || touch.strafe) : (fireDirs.length > 0 || !!pad.fire || !!touch.fire);
+    if (!lockFace) {
+      if (p.dir) p.face = p.dir;
+      else if (atNode(p)) p.face = want;
+    }
+  } else {
+    p.dir = null;
+  }
+
+  // firing
+  let fdir = null;
+  if (settings.fireMode === 'omni') fdir = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire;
+  else if (fireHeld || pad.fireBtn || touch.fireBtn) fdir = p.face;
+  if (fdir && p.fireCd <= 0) {
+    const mine = bullets.filter(b => b.owner === 'p').length;
+    const rapid = fxOn('rapid');
+    if (p.ammo <= 0 && !rapid) {
+      sfx.empty(); p.fireCd = 0.4;
+      floaters.push({ x: sx(p.gx), y: sy(p.gy) - 18, text: 'NO CHARGE', t: 0.6, color: '#ff6b6b' });
+    } else if (mine < (rapid ? 6 : MAX_PLAYER_SHOTS) && canFire(p, fdir)) {
+      // (a cross-lane shot taken mid-lane waits until the drone reaches the next junction)
+      const [dx, dy] = DIRS[fdir];
+      bullets.push({ gx: p.gx + dx * 0.25, gy: p.gy + dy * 0.25, dx, dy, speed: 14, owner: 'p' });
+      if (!rapid) p.ammo--;
+      p.fireCd = rapid ? 0.085 : 0.17;
+      p.face = fdir;
+      sfx.shoot();
+    }
+  }
+
+  // recharge core
+  if (core.ready && !fxOn('lockout') && Math.hypot(p.gx - CX, p.gy - CY) < 0.35 && p.ammo < MAX_AMMO) {
+    p.ammo = MAX_AMMO; core.ready = false; core.cd = CORE_CD;
+    sfx.recharge();
+    burst(sx(CX), sy(CY), '#5cf2ff', 26, 140);
+    floaters.push({ x: sx(CX), y: sy(CY) - 22, text: 'RECHARGED', t: 1.2, color: '#5cf2ff' });
+  }
+
+  // pickups
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (Math.hypot(p.gx - it.gx, p.gy - it.gy) < 0.45) { items.splice(i, 1); applyItem(it); }
+  }
+}
+
+function killPlayer() {
+  if (player.inv > 0 || state !== 'play') return;
+  const x = sx(player.gx), y = sy(player.gy);
+  burst(x, y, '#5cf2ff', 50, 260, 1.1);
+  burst(x, y, '#ffffff', 20, 160, 0.6);
+  sfx.die();
+  shake = 12;
+  lives--;
+  fx = {};                                   // all timed effects end with the drone
+  state = 'dying';
+  deathTimer = 2.2;
+}
+
+// ---------- Update ----------
+function update(dt) {
+  time += dt;
+  if (boardFade && (boardFade.t -= dt) <= 0) boardFade = null;
+  if (shake > 0) shake = Math.max(0, shake - dt * 30);
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const q = particles[i];
+    q.x += q.vx * dt; q.y += q.vy * dt;
+    q.vx *= 0.92; q.vy *= 0.92;
+    if ((q.life -= dt) <= 0) particles.splice(i, 1);
+  }
+  for (let i = rings.length - 1; i >= 0; i--) { const r = rings[i]; r.r += 900 * dt; if ((r.t -= dt) <= 0) rings.splice(i, 1); }
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i]; f.y -= 30 * dt;
+    if ((f.t -= dt) <= 0) floaters.splice(i, 1);
+  }
+
+  if (state === 'dying') {
+    deathTimer -= dt;
+    if (deathTimer <= 0) {
+      bullets = [];
+      if (lives > 0) {
+        resetPlayer();
+        // nearby intruders get scattered back to the edges
+        for (const e of enemies) {
+          if (Math.hypot(e.gx - CX, e.gy - CY) < 3) { e.warp = 0; e.dead = true; }
+        }
+        enemies = enemies.filter(e => !e.dead);
+        state = 'play';
+      } else {
+        state = 'gameover';
+        goIdx = 0; goReadyAt = time + 1.2;   // short delay so frantic firing doesn't skip the screen
+        clearInput();
+        sfx.over();
+      }
+    }
+    return;
+  }
+  if (state !== 'play') return;
+
+  if (banner) { banner.t -= dt; if (banner.t <= 0) banner = null; }
+
+  updatePlayer(dt);
+
+  // timed effects
+  for (const k in fx) if ((fx[k] -= dt) <= 0) delete fx[k];
+  const frozen = fxOn('freeze'), frenzy = fxOn('frenzy');
+
+  // core cooldown
+  if (!core.ready) { core.cd -= dt; if (core.cd <= 0) core.ready = true; }
+
+  // pickups
+  for (let i = items.length - 1; i >= 0; i--) if ((items[i].t -= dt) <= 0) items.splice(i, 1);
+  if ((itemTimer -= dt) <= 0) {
+    itemTimer = rand(7, 12);
+    if (items.length < MAX_ITEMS && !banner) spawnItem();
+  }
+
+  // spawning
+  const wi = waveInfo;
+  if (!banner && !frozen && wi.spawned < wi.total) {
+    wi.timer -= dt;
+    if (wi.queue.length) wi.timer = Math.min(wi.timer, 0.8);   // replacements arrive promptly
+    if (wi.timer <= 0 && enemies.length < wi.maxAlive) {
+      if (spawnEnemy(wi.queue[0])) { wi.spawned++; wi.queue.shift(); }
+      wi.timer = Math.max(0.5, 1.6 - wave * 0.1);
+    }
+  }
+
+  // enemies
+  for (const e of enemies) {
+    if (e.morph > 0) e.morph = Math.max(0, e.morph - dt);
+    if (frozen) continue;                       // FREEZE: nothing moves, nothing fires
+    if (e.warp > 0) { e.warp -= dt; continue; }
+    if (e.type === 'spectre') {
+      e.phaseT += dt;
+      e.phased = e.phaseT % SPECTRE_CYCLE > SPECTRE_SOLID;
+    }
+    stepMove(e, e.speed * (frenzy ? 1.5 : 1) * dt, chooseEnemyDir);
+
+    const T = ETYPES[e.type];
+    if (T.fire && !e.phased) {
+      e.fireCd -= dt * (frenzy ? 1.7 : 1);
+      if (e.fireCd <= 0) {
+        const base = Math.max(0.9, 2.4 - wave * 0.12) * T.fireMul;
+        e.fireCd = base * rand(0.8, 1.3);
+        const p = player;
+        let d = null;
+        if (isInt(e.gy) && isInt(p.gy) && Math.round(e.gy) === Math.round(p.gy) && Math.abs(p.gx - e.gx) > 0.5) d = p.gx > e.gx ? 'right' : 'left';
+        else if (isInt(e.gx) && isInt(p.gx) && Math.round(e.gx) === Math.round(p.gx) && Math.abs(p.gy - e.gy) > 0.5) d = p.gy > e.gy ? 'down' : 'up';
+        else if (e.dir && Math.random() < (e.type === 'daemon' ? 0.4 : 0.2)) d = e.dir;
+        if (d) {
+          enemyFire(e, d, T.boltMul || 1);
+          if (e.type === 'sentinel') enemyFire(e, OPP[d], 1, true);   // fires both ways along its lane
+        }
+      }
+    }
+  }
+
+  // bullets
+  for (const b of bullets) {
+    if (frozen && b.owner === 'e') continue;
+    b.gx += b.dx * b.speed * dt; b.gy += b.dy * b.speed * dt;
+    if (b.gx < -0.7 || b.gx > NX - 0.3 || b.gy < -0.7 || b.gy > NY - 0.3) b.dead = true;
+  }
+
+  // collisions: player shots vs enemies / enemy shots
+  for (const b of bullets) {
+    if (b.dead || b.owner !== 'p') continue;
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const e = enemies[i];
+      if (e.warp > 0 || e.phased) continue;          // phased spectres let shots pass through
+      if (dist(b, e) < (e.type === 'daemon' ? 0.5 : 0.42)) { b.dead = true; hitEnemy(e, i); break; }
+    }
+    if (b.dead) continue;
+    for (let i = items.length - 1; i >= 0; i--) {   // shooting a hazard destroys it
+      const it = items[i];
+      if (!ITEMS[it.kind].good && Math.hypot(b.gx - it.gx, b.gy - it.gy) < 0.4) {
+        b.dead = true; items.splice(i, 1);
+        addScore(25, sx(it.gx), sy(it.gy) - 12, '#ff8080');
+        burst(sx(it.gx), sy(it.gy), '#ff4040', 14, 120, 0.4);
+        sfx.cancel();
+        break;
+      }
+    }
+    if (b.dead) continue;
+    for (const c of bullets) {
+      if (c.dead || c.owner !== 'e') continue;
+      if (dist(b, c) < 0.32) {
+        b.dead = c.dead = true;
+        addScore(25);
+        burst(sx(b.gx), sy(b.gy), '#ffffff', 8, 100, 0.3);
+        sfx.cancel();
+        break;
+      }
+    }
+  }
+
+  // collisions: enemy shots / bodies vs player
+  if (fxOn('shield')) {
+    for (const b of bullets) {
+      if (!b.dead && b.owner === 'e' && dist(b, player) < 0.55) {
+        b.dead = true; sfx.absorb();
+        burst(sx(b.gx), sy(b.gy), ITEMS.shield.color, 6, 90, 0.3);
+      }
+    }
+  } else if (player.inv <= 0) {
+    for (const b of bullets) {
+      if (!b.dead && b.owner === 'e' && dist(b, player) < 0.32) { b.dead = true; killPlayer(); break; }
+    }
+    for (const e of enemies) {
+      if (e.warp <= 0 && !e.phased && dist(e, player) < 0.55) { killPlayer(); break; }
+    }
+  }
+  bullets = bullets.filter(b => !b.dead);
+
+  // wave clear
+  if (state === 'play' && wi.spawned >= wi.total && enemies.length === 0) {
+    if (wi.clearT === 0) {
+      wi.clearT = 2.0;
+      const bonus = player.ammo * 10 + wave * 200;
+      addScore(bonus);
+      banner = { text: 'BOARD SECURED', sub: 'BONUS ' + bonus, t: 2.0 };
+      bullets = [];
+      sfx.clear();
+    } else {
+      wi.clearT -= dt;
+      if (wi.clearT <= 0) startWave(wave + 1);
+    }
+  }
+}
+
+// ---------- Rendering ----------
+function glow(color, blur) { ctx.shadowColor = color; ctx.shadowBlur = blur; }
+function noGlow() { ctx.shadowBlur = 0; }
+
+function drawPlayer(p, x, y) {
+  if (p.inv > 0 && Math.floor(time * 12) % 2 === 0) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ANG[p.face]);
+  glow('#5cf2ff', 14);
+  // outer ring
+  ctx.strokeStyle = '#5cf2ff'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3 + Math.PI / 6;
+    ctx.lineTo(Math.cos(a) * 11, Math.sin(a) * 11);
+  }
+  ctx.closePath(); ctx.stroke();
+  ctx.fillStyle = 'rgba(92,242,255,0.18)'; ctx.fill();
+  // emitter nose
+  ctx.fillStyle = '#e8ffff';
+  ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(7, -4); ctx.lineTo(7, 4); ctx.closePath(); ctx.fill();
+  // core eye
+  const pulse = 3 + Math.sin(time * 8) * 0.8;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(0, 0, pulse, 0, Math.PI * 2); ctx.fill();
+  noGlow();
+  ctx.restore();
+}
+
+function drawEnemy(e) {
+  const x = sx(e.gx), y = sy(e.gy);
+  const pal = palFor(e.cycle || 1);
+  const C = pal.enemy[e.type];
+  if (e.warp > 0) {
+    const k = e.warp / 0.9;
+    ctx.save();
+    glow(C, 12);
+    ctx.strokeStyle = C; ctx.globalAlpha = 1 - k;
+    ctx.lineWidth = 2;
+    for (let r = 0; r < 3; r++) {
+      ctx.beginPath(); ctx.arc(x, y, 4 + (k * 26 + r * 7) % 26, 0, Math.PI * 2); ctx.stroke();
+    }
+    noGlow(); ctx.restore();
+    return;
+  }
+  const t = time + e.seed;
+  ctx.save();
+  ctx.translate(x, y);
+  if (e.morph > 0) {                       // hit flash ring
+    const k = e.morph / 0.45;
+    ctx.strokeStyle = C;
+    ctx.globalAlpha = k;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 10 + (1 - k) * 18, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  if (e.type === 'glitch') {
+    // jittery block with chromatic split
+    const jx = (Math.random() < 0.15 ? rand(-3, 3) : 0), jy = (Math.random() < 0.15 ? rand(-2, 2) : 0);
+    ctx.rotate(Math.PI / 4 + Math.sin(t * 3) * 0.15);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = pal.enemy.alt; ctx.fillRect(-9 + jx - 2, -9 + jy, 18, 18);
+    ctx.globalAlpha = 0.9; ctx.fillStyle = C; ctx.fillRect(-9 + jx + 1, -9 + jy, 18, 18); ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(-4, -4, 8, 8);
+    // scanline gaps
+    ctx.fillStyle = palFor(cycle).bg;
+    const sl = Math.floor(t * 20) % 18;
+    ctx.fillRect(-10, -9 + sl, 20, 2);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(-1.5, -1.5, 3, 3);
+  } else if (e.type === 'corruptor') {
+    // spinning spiked star
+    ctx.rotate(t * 4);
+    glow(C, 16);
+    ctx.fillStyle = C;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const r = i % 2 ? 6 : 14 + Math.sin(t * 10 + i) * 2;
+      const a = i * Math.PI / 8;
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath(); ctx.fill();
+    noGlow();
+    ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, Math.PI * 2); ctx.fill();
+  } else if (e.type === 'spectre') {
+    // wireframe octahedron spinning in pseudo-3D; nearly invisible (and intangible) while phased
+    if (e.phased) ctx.globalAlpha = 0.15 + (Math.sin(t * 40) > 0 ? 0.1 : 0);
+    else if (e.phaseT % SPECTRE_CYCLE > SPECTRE_SOLID - 0.4) ctx.globalAlpha = 0.55;   // about to phase
+    const ga = ctx.globalAlpha;
+    const a0 = t * 2.2;
+    const eq = [0, 1, 2, 3].map(k => { const a = a0 + k * Math.PI / 2; return [Math.cos(a) * 12, Math.sin(a) * 4, Math.sin(a)]; });
+    glow(C, 14);
+    ctx.globalAlpha = ga * 0.22;
+    ctx.fillStyle = C;
+    ctx.beginPath(); ctx.moveTo(0, -15); ctx.lineTo(12, 0); ctx.lineTo(0, 15); ctx.lineTo(-12, 0); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = ga;
+    ctx.strokeStyle = C; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (const [ex, ey] of eq) { ctx.moveTo(0, -15); ctx.lineTo(ex, ey); ctx.lineTo(0, 15); }
+    eq.forEach(([ex, ey], i) => i ? ctx.lineTo(ex, ey) : ctx.moveTo(ex, ey));
+    ctx.closePath();
+    ctx.stroke();
+    noGlow();
+    ctx.fillStyle = '#ffffff';
+    for (const [ex, ey, d] of eq) if (d > -0.2) ctx.fillRect(ex - 1.5, ey - 1.5, 3, 3);
+    ctx.fillRect(-1.5, -16.5, 3, 3); ctx.fillRect(-1.5, 13.5, 3, 3);
+    ctx.globalAlpha = 1;
+  } else if (e.type === 'sentinel') {
+    // heavy hexagon with a twin-barrel turret
+    ctx.rotate(t * 0.8);
+    glow(C, 14);
+    const hex = r => { ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); };
+    ctx.strokeStyle = C; ctx.lineWidth = 3.5;
+    hex(13); ctx.stroke();
+    ctx.globalAlpha = 0.55; ctx.fillStyle = C; hex(7.5); ctx.fill(); ctx.globalAlpha = 1;
+    noGlow();
+    ctx.rotate(-t * 2.4);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-1.5, -6, 3, 12); ctx.fillRect(-6, -1.5, 12, 3);
+  } else if (e.type === 'daemon') {
+    // hexagram with a pulsing eye
+    ctx.rotate(t * 2);
+    glow(C, 22);
+    ctx.fillStyle = C;
+    for (let k = 0; k < 2; k++) {
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) { const a = k * Math.PI / 3 + i * 2 * Math.PI / 3; ctx.lineTo(Math.cos(a) * 16, Math.sin(a) * 16); }
+      ctx.closePath(); ctx.fill();
+    }
+    noGlow();
+    ctx.fillStyle = 'rgba(10,0,4,0.92)'; ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, Math.PI * 2); ctx.fill();
+    glow(pal.eye, 12);
+    ctx.fillStyle = pal.eye; ctx.beginPath(); ctx.arc(0, 0, 3 + Math.sin(t * 9) * 0.8, 0, Math.PI * 2); ctx.fill();
+    noGlow();
+  } else {
+    // shard: spinning dart
+    ctx.rotate(-t * 9);
+    glow(C, 12);
+    ctx.fillStyle = C;
+    ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, 6); ctx.lineTo(-2, 0); ctx.lineTo(-5, -6); ctx.closePath(); ctx.fill();
+    noGlow();
+  }
+  ctx.restore();
+
+  if (state !== 'title' && !menu && fxOn('freeze')) {          // ice block
+    ctx.strokeStyle = 'rgba(191,244,255,0.85)'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(x - 15.5, y - 15.5, 31, 31);
+    ctx.fillStyle = 'rgba(191,244,255,0.12)'; ctx.fillRect(x - 15, y - 15, 30, 30);
+  } else if (state !== 'title' && fxOn('frenzy') && Math.floor(time * 12 + e.seed) % 2) {   // red flicker aura
+    ctx.strokeStyle = 'rgba(255,64,64,0.7)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // hit pips for hardened (cycle 2+) intruders
+  if (e.maxHp > 1) {
+    const n = e.maxHp, w = 5, x0 = x - (n - 1) * w / 2, py = y - (e.type === 'daemon' ? 23 : 20);
+    for (let i = 0; i < n; i++) {
+      ctx.fillStyle = i < e.hp ? C : 'rgba(255,255,255,0.15)';
+      ctx.fillRect(x0 + i * w - 1.5, py - 1.5, 3, 3);
+    }
+  }
+}
+
+function drawBullet(b) {
+  const x = sx(b.gx), y = sy(b.gy);
+  if (b.owner === 'p') {
+    glow('#5cf2ff', 12);
+    ctx.strokeStyle = '#d8ffff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - b.dx * 12, y - b.dy * 12); ctx.lineTo(x + b.dx * 4, y + b.dy * 4); ctx.stroke();
+  } else if (b.fast) {                     // daemon bolt: white-hot core, colored tail
+    glow(b.color, 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = b.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - b.dx * 14, y - b.dy * 14); ctx.stroke();
+    ctx.globalAlpha = 1;
+  } else {
+    glow(b.color, 10);
+    ctx.fillStyle = b.color;
+    ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.35;
+    ctx.beginPath(); ctx.arc(x - b.dx * 6, y - b.dy * 6, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  noGlow();
+}
+
+function drawCore() {
+  const x = sx(CX), y = sy(CY);
+  ctx.save();
+  ctx.translate(x, y);
+  if (fxOn('lockout')) {
+    glow('#ff4040', 10);
+    ctx.strokeStyle = '#ff4040'; ctx.lineWidth = 2;
+    ctx.strokeRect(-10, -10, 20, 20);
+    ctx.beginPath(); ctx.moveTo(-6, -6); ctx.lineTo(6, 6); ctx.moveTo(6, -6); ctx.lineTo(-6, 6); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 15, -Math.PI / 2, -Math.PI / 2 + (fx.lockout / ITEMS.lockout.dur) * Math.PI * 2); ctx.stroke();
+  } else if (core.ready) {
+    const pulse = 1 + Math.sin(time * 4) * 0.12;
+    glow('#5cf2ff', 20);
+    ctx.strokeStyle = '#5cf2ff'; ctx.lineWidth = 2;
+    ctx.rotate(time * 1.2);
+    ctx.strokeRect(-10 * pulse, -10 * pulse, 20 * pulse, 20 * pulse);
+    ctx.rotate(-time * 2.4);
+    ctx.strokeStyle = 'rgba(92,242,255,0.5)';
+    ctx.strokeRect(-7, -7, 14, 14);
+    ctx.fillStyle = 'rgba(92,242,255,0.6)';
+    ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, Math.PI * 2); ctx.fill();
+  } else {
+    const k = 1 - core.cd / CORE_CD;
+    ctx.strokeStyle = 'rgba(92,242,255,0.25)'; ctx.lineWidth = 2;
+    ctx.strokeRect(-10, -10, 20, 20);
+    glow('#5cf2ff', 8);
+    ctx.strokeStyle = 'rgba(92,242,255,0.8)';
+    ctx.beginPath(); ctx.arc(0, 0, 14, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke();
+  }
+  noGlow();
+  ctx.restore();
+}
+
+// Pickup icon. Bonuses: glowing ring in their own color. Hazards: red diamond.
+function drawItem(kind, x, y, sc = 1) {
+  const I = ITEMS[kind];
+  ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
+  const C = I.color;
+  glow(C, 12);
+  ctx.strokeStyle = C; ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (I.good) ctx.arc(0, 0, 11, 0, Math.PI * 2);
+  else { ctx.moveTo(0, -13); ctx.lineTo(13, 0); ctx.lineTo(0, 13); ctx.lineTo(-13, 0); ctx.closePath(); }
+  ctx.stroke();
+  ctx.globalAlpha = 0.2; ctx.fillStyle = C; ctx.fill(); ctx.globalAlpha = 1;
+  noGlow();
+  const G = I.good ? C : '#ffd6d6';
+  ctx.fillStyle = G; ctx.strokeStyle = G; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const glyphText = (t, size) => { ctx.font = `bold ${size}px "Courier New", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, 0, 1); };
+  switch (kind) {
+    case 'data': glyphText('$', 13); break;
+    case 'shield':
+      ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(6, -4); ctx.lineTo(5, 3); ctx.lineTo(0, 7); ctx.lineTo(-5, 3); ctx.lineTo(-6, -4); ctx.closePath(); ctx.stroke();
+      break;
+    case 'rapid':
+      ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(-4, 1); ctx.lineTo(0, 1); ctx.lineTo(-2, 8); ctx.lineTo(4, -1); ctx.lineTo(0, -1); ctx.closePath(); ctx.fill();
+      break;
+    case 'freeze':
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; ctx.moveTo(Math.cos(a) * 7, Math.sin(a) * 7); ctx.lineTo(-Math.cos(a) * 7, -Math.sin(a) * 7); }
+      ctx.stroke();
+      break;
+    case 'emp':
+      ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, 6, -0.6, 0.6); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 6, Math.PI - 0.6, Math.PI + 0.6); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 8.5, -0.5, 0.5); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 8.5, Math.PI - 0.5, Math.PI + 0.5); ctx.stroke();
+      break;
+    case 'life': glyphText('1UP', 8); break;
+    case 'drain':
+      ctx.strokeRect(-6, -3.5, 11, 7); ctx.fillRect(5, -1.5, 2, 3); ctx.fillRect(-4.5, -2, 3, 4);
+      break;
+    case 'slug':   // hourglass
+      ctx.beginPath(); ctx.moveTo(-4.5, -6); ctx.lineTo(4.5, -6); ctx.lineTo(-4.5, 6); ctx.lineTo(4.5, 6); ctx.closePath(); ctx.stroke();
+      break;
+    case 'frenzy': // double chevron
+      ctx.beginPath(); ctx.moveTo(-6, -5); ctx.lineTo(-1, 0); ctx.lineTo(-6, 5); ctx.moveTo(0, -5); ctx.lineTo(5, 0); ctx.lineTo(0, 5); ctx.stroke();
+      break;
+    case 'lockout': // padlock
+      ctx.fillRect(-4.5, -1, 9, 7);
+      ctx.beginPath(); ctx.arc(0, -1, 3.5, Math.PI, 0); ctx.stroke();
+      break;
+  }
+  ctx.restore();
+}
+
+function drawItems() {
+  for (const it of items) {
+    if (it.t < 2 && Math.floor(time * 10) % 2) continue;
+    drawItem(it.kind, sx(it.gx), sy(it.gy) + Math.sin(time * 5 + it.gx) * 2);
+  }
+}
+
+function drawShield() {
+  if (!fxOn('shield') || state !== 'play') return;
+  if (fx.shield < 2 && Math.floor(time * 10) % 2) return;     // flickers before it drops
+  const x = sx(player.gx), y = sy(player.gy), C = ITEMS.shield.color;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(time * 1.5);
+  glow(C, 16);
+  ctx.strokeStyle = C; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.lineTo(Math.cos(a) * 21, Math.sin(a) * 21); }
+  ctx.closePath(); ctx.stroke();
+  ctx.globalAlpha = 0.12; ctx.fillStyle = C; ctx.fill();
+  noGlow(); ctx.restore();
+}
+
+function text(str, x, y, size, color, align = 'center', blur = 0) {
+  ctx.font = `bold ${size}px "Courier New", monospace`;
+  ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (blur) glow(color, blur);
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+  noGlow();
+}
+
+function drawHUD() {
+  ctx.fillStyle = 'rgba(2,6,14,0.85)';
+  ctx.fillRect(0, 0, W, 50);
+  ctx.strokeStyle = 'rgba(0,255,210,0.2)';
+  ctx.beginPath(); ctx.moveTo(0, 50.5); ctx.lineTo(W, 50.5); ctx.stroke();
+
+  text('SCORE', 16, 14, 11, '#6fa8c8', 'left');
+  text(String(score).padStart(7, '0'), 16, 32, 18, '#e8ffff', 'left', 8);
+  text('HIGH', 150, 14, 11, '#6fa8c8', 'left');
+  text(String(hi).padStart(7, '0'), 150, 32, 18, '#ffe14d', 'left', 6);
+  text('WAVE', 284, 14, 11, '#6fa8c8', 'left');
+  text(String(wave).padStart(2, '0'), 284, 32, 18, '#ff4dff', 'left', 6);
+
+  // lives
+  text('DRONES', 350, 14, 11, '#6fa8c8', 'left');
+  for (let i = 0; i < Math.min(lives, 6); i++) {
+    ctx.save(); ctx.translate(358 + i * 18, 32);
+    ctx.strokeStyle = '#5cf2ff'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.PI / 6; ctx.lineTo(Math.cos(a) * 6, Math.sin(a) * 6); }
+    ctx.closePath(); ctx.stroke();
+    ctx.restore();
+  }
+
+  // ammo / charge bar
+  const ax = 476, aw = W - ax - 16;
+  const low = player && player.ammo <= 10;
+  text('CHARGE', ax, 14, 11, low && Math.floor(time * 4) % 2 ? '#ff6b6b' : '#6fa8c8', 'left');
+  const ammo = player ? player.ammo : MAX_AMMO;
+  const segW = aw / MAX_AMMO;
+  for (let i = 0; i < MAX_AMMO; i++) {
+    ctx.fillStyle = i < ammo ? (low ? '#ff6b6b' : '#5cf2ff') : 'rgba(92,242,255,0.12)';
+    ctx.fillRect(ax + i * segW, 26, Math.max(1, segW - 1.5), 12);
+  }
+
+  // footer
+  const rem = waveInfo ? Math.max(0, waveInfo.total - waveInfo.spawned) + enemies.length : 0;
+  text(`INTRUDERS: ${rem}`, 16, H - 14, 11, '#4f7f9c', 'left');
+  if (state !== 'title') {
+    const top = ETYPES[TIERS[maxTier() - 1]];
+    text(`MAX LV ${maxTier()} ${top.name} · CYCLE ${cycle}`, 120, H - 14, 11, palFor(cycle).enemy[TIERS[maxTier() - 1]], 'left');
+  }
+  let hint;
+  if (inputMode() === 'touch') {
+    hint = settings.fireMode === 'omni' ? 'LEFT STICK move · RIGHT STICK fire' : 'LEFT STICK move · FIRE / STRAFE buttons';
+  } else if (pad.lastUsed) {
+    const f = settings.fireMode === 'omni' ? 'R-STICK/YXAB fire' : 'A/RT fire · LB strafe';
+    hint = `D-PAD move · ${f} · START pause · BACK options`;
+  } else {
+    const f = settings.fireMode === 'omni' ? `${groupName(FIRE_IDS)} fire` : `${actName('fire')} fire · ${actName('strafe')} strafe`;
+    hint = `MOVE ${groupName(MOVE_IDS)} · ${f} · P pause · H help`;
+  }
+  const active = Object.keys(fx).filter(k => ITEMS[k]);
+  if (state === 'play' && active.length) {
+    let x = W - 22;
+    for (const k of active.sort((a, b) => ITEMS[b].good - ITEMS[a].good).reverse()) {
+      const secs = Math.ceil(fx[k]) + 's';
+      text(secs, x, H - 14, 11, ITEMS[k].color, 'right');
+      drawItem(k, x - secs.length * 7 - 10, H - 14, 0.55);
+      x -= secs.length * 7 + 30;
+    }
+  } else {
+    text(hint, W - 16, H - 14, 11, '#4f7f9c', 'right');
+  }
+}
+
+function overlay(alpha = 0.72) {
+  ctx.fillStyle = `rgba(2,5,11,${alpha})`;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawTitle() {
+  overlay(0.82);
+  const flick = Math.random() < 0.03 ? 0.4 : 1;
+  ctx.globalAlpha = flick;
+  text('CIRCUIT', W / 2, 96, 48, '#5cf2ff', 'center', 24);
+  text('SIEGE', W / 2, 142, 48, '#ff4dff', 'center', 24);
+  ctx.globalAlpha = 1;
+  text('Patrol the traces. Purge the intruders. Guard the core.', W / 2, 180, 13, '#9fc8e0');
+
+  // intruders
+  let ly = 218;
+  const types = [...TIERS, 'shard'];
+  const lx = i => W / 2 + (i - 3) * 94;
+  drawPlayer({ face: 'right', inv: 0 }, lx(0), ly);
+  text('YOU', lx(0), ly + 26, 11, '#5cf2ff');
+  types.forEach((k, i) => {
+    const T = ETYPES[k];
+    drawEnemyAt(k, lx(i + 1), ly, i + 1);
+    const col = PALETTES[0].enemy[k];
+    text(T.name, lx(i + 1), ly + 26, 10, col);
+    text((T.tier ? 'LV' + T.tier + ' ' : '') + T.pts, lx(i + 1), ly + 38, 10, col);
+  });
+
+  // bonuses and hazards
+  const row = (kinds, y, gap, title, tcol) => {
+    text(title, W / 2, y - 24, 11, tcol);
+    kinds.forEach((k, i) => {
+      const x = W / 2 + (i - (kinds.length - 1) / 2) * gap, I = ITEMS[k];
+      drawItem(k, x, y, 0.75);
+      text(I.name, x, y + 19, 10, I.color);
+      text(I.tag, x, y + 31, 9, '#7fa6bf');
+    });
+  };
+  row(GOOD_ITEMS, 306, 98, '- BONUSES -', '#7fffb0');
+  row(BAD_ITEMS, 386, 112, '- HAZARDS: avoid them or shoot them -', '#ff6b6b');
+
+  const omni = settings.fireMode === 'omni';
+  const cy = 446;
+  if (inputMode() === 'touch') {
+    text('MOVE: LEFT STICK   ·   ' + (omni ? 'FIRE: RIGHT STICK' : 'FIRE + STRAFE buttons'), W / 2, cy, 13, '#9fc8e0');
+    text('?  HOW TO PLAY        \u2699  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
+  } else if (pad.lastUsed) {
+    text('MOVE: D-PAD / LEFT STICK   ·   ' + (omni ? 'FIRE: RIGHT STICK or Y X A B' : 'FIRE: A / RT  ·  STRAFE: LB'), W / 2, cy, 13, '#9fc8e0');
+    text('Y  HOW TO PLAY        X  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
+  } else {
+    text(`MOVE: ${groupName(MOVE_IDS)}   ·   ` + (omni ? `FIRE: ${groupName(FIRE_IDS)}` : `FIRE: ${actName('fire')}  ·  STRAFE: ${actName('strafe')}`), W / 2, cy, 13, '#9fc8e0');
+    text('H  HOW TO PLAY        O  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
+  }
+  if (Math.floor(time * 2) % 2 === 0) text({ touch: 'TAP TO START', pad: 'PRESS START', kb: 'PRESS ENTER' }[inputMode()], W / 2, cy + 66, 22, '#ffe14d', 'center', 12);
+  if (pad.connected) text('CONTROLLER READY', W / 2, cy + 92, 11, '#5cf2ff');
+}
+
+function drawEnemyAt(type, x, y, seed) {
+  drawEnemy({ type, gx: (x - OX) / CELL, gy: (y - OY) / CELL, warp: 0, seed, hp: 2, phaseT: 0, morph: 0 });
+}
+
+function panel(title) {
+  overlay(1);
+  ctx.strokeStyle = 'rgba(0,255,210,0.35)'; ctx.lineWidth = 2;
+  roundRect(ctx, 24, 20, W - 48, H - 40, 10); ctx.stroke();
+  text(title, W / 2, 50, 28, '#5cf2ff', 'center', 16);
+}
+
+function drawHelp() {
+  panel('HOW TO PLAY');
+  const L = 52, C = '#9fc8e0', HD = '#ff4dff', K = '#ffe14d';
+  let y = 88;
+  const head = s => { text(s, L, y, 14, HD, 'left', 6); y += 22; };
+  const line = (s, c = C) => { text(s, L + 12, y, 12, c, 'left'); y += 19; };
+
+  if (helpPage === 0) {
+    head('GOAL');
+    line('Intruder programs warp onto the circuit board. Purge every one to secure');
+    line('the board and advance to the next wave. Lose all your drones and it is over.');
+    y += 8;
+
+    head('CONTROLS');
+    const omni = settings.fireMode === 'omni';
+    line(`Move ............ ${groupName(MOVE_IDS)}  (you can only travel along traces)`, K);
+    line(`Fire, OMNI mode .. ${groupName(FIRE_IDS)} = shoot up / left / down / right` + (omni ? '  [ACTIVE]' : ''), omni ? K : C);
+    line(`Fire, FACING mode  ${actName('fire')} shoots where you face, ${actName('strafe')} strafes` + (!omni ? '  [ACTIVE]' : ''), !omni ? K : C);
+    line('P / Esc pause · M sound fx · N music · H help · O options (keys, fire mode)');
+    line('Gamepad: D-pad/L-stick move · OMNI: R-stick or Y X A B fire · FACING: A/RT');
+    line('  fire, LB strafe · START pause · BACK options · A confirm · B back', C);
+    line('Touch: left stick move · right stick fire (OMNI) / FIRE + STRAFE (FACING)');
+    line('Shots only travel along traces. A cross-lane shot fires at the next junction.');
+    y += 8;
+
+    head('SURVIVAL');
+    line('Your drone holds 40 charge (shots). Drive over the CORE at the board center');
+    line('to refill it; the core then needs 6 seconds to recharge itself.');
+    line('Shoot enemy bolts out of the air (+25). Grab bonuses; avoid or shoot hazards.');
+    line('Wave bonus = charge left x10 + wave x200. Extra drone every 10,000 points.');
+  } else if (helpPage === 2) {
+    const list = (kinds) => kinds.forEach(k => {
+      const I = ITEMS[k];
+      drawItem(k, L + 30, y + 4, 0.85);
+      text(I.name.padEnd(8), L + 52, y + 4, 12, I.color, 'left');
+      text(I.info, L + 130, y + 4, 11, '#9fc8e0', 'left');
+      y += 27;
+    });
+    head('BONUSES');
+    list(GOOD_ITEMS);
+    y += 4;
+    head('HAZARDS');
+    list(BAD_ITEMS);
+    y += 6;
+    line('Pickups appear at random junctions and vanish after 8 seconds (they blink');
+    line('first). Shoot a hazard to destroy it (+25); shots pass over bonuses.');
+    line('Timed effects show in the bottom-right corner and end if you lose a drone.');
+  } else {
+    head('INTRUDERS');
+    const rows = [
+      ['glitch',    'Basic intruder. Fires along lanes when lined up with you.'],
+      ['spectre',   'Phases out every few seconds: shots pass through it.'],
+      ['sentinel',  'Slow, heavy turret. Fires forward and backward at once.'],
+      ['daemon',    'Fast hunter with high-velocity bolts.'],
+      ['corruptor', 'Rapid fire. Top of the ladder: splits into two Shards.'],
+      ['shard',     'Corruptor fragment. Fast; never shoots, never replaced.'],
+    ];
+    const ex = L + 24;
+    rows.forEach(([k, desc], i) => {
+      const T = ETYPES[k];
+      drawEnemyAt(k, ex, y + 4, i + 1);
+      text((T.tier ? 'LV' + T.tier : '   ') + ' ' + T.name.padEnd(10) + String(T.pts).padStart(4), ex + 24, y + 4, 12, PALETTES[0].enemy[k], 'left');
+      text(desc, ex + 186, y + 4, 11, '#9fc8e0', 'left');
+      y += 31;
+    });
+    y += 6;
+
+    head('REPLACEMENT & CYCLES');
+    line('Destroy an intruder and ONE replacement of the next level warps in:');
+    line('GLITCH > SPECTRE > SENTINEL > DAEMON > CORRUPTOR', K);
+    line('Waves follow the ladder: wave 1 tops out at Glitch ... wave 5 at Corruptor.');
+    line('Wave 6 starts over at Glitch in CYCLE 2, wave 11 in cycle 3, and so on. Every');
+    line('intruder takes as many hits as its cycle, and points are multiplied by it.');
+    y += 4;
+    PALETTES.forEach((pl, i) => {
+      const cx = L + 40 + i * 145;
+      drawEnemy({ type: 'daemon', gx: (cx - OX) / CELL, gy: (y + 8 - OY) / CELL, warp: 0, seed: i, cycle: i + 1, hp: 1, maxHp: 1, morph: 0 });
+      text(pl.name, cx + 22, y + 2, 11, pl.enemy.glitch, 'left');
+      text(`CYCLE ${i + 1} · ${i + 1} HIT${i ? 'S' : ''}`, cx + 22, y + 15, 10, '#7fa6bf', 'left');
+    });
+  }
+
+  const tm = inputMode() === 'touch';
+  text(`PAGE ${helpPage + 1}/${HELP_PAGES}  ·  ${tm ? 'STICK LEFT/RIGHT' : 'LEFT/RIGHT'} turn page`, W / 2, H - 64, 12, '#7fa6bf');
+  if (Math.floor(time * 2) % 2 === 0) text(tm ? 'OK / BACK TO RETURN' : 'ESC / H / ENTER TO RETURN', W / 2, H - 42, 14, '#ffe14d', 'center', 8);
+}
+
+function drawOptions() {
+  panel('OPTIONS');
+  const top = 120;
+  OPTIONS.forEach((o, i) => {
+    const y = top + i * 66;
+    const sel = i === optIdx;
+    if (sel) {
+      ctx.fillStyle = 'rgba(92,242,255,0.08)';
+      ctx.fillRect(60, y - 22, W - 120, 56);
+      ctx.strokeStyle = 'rgba(92,242,255,0.5)'; ctx.lineWidth = 1;
+      ctx.strokeRect(60.5, y - 21.5, W - 121, 55);
+    }
+    if (o.label === 'BACK') {
+      text('BACK', W / 2, y + 6, 18, sel ? '#ffe14d' : '#7fa6bf', 'center', sel ? 8 : 0);
+      return;
+    }
+    text(o.label, 84, y, 18, sel ? '#ffffff' : '#7fa6bf', 'left');
+    text(o.value(), W - 84, y, 18, sel ? '#ffe14d' : '#9fc8e0', 'right', sel ? 8 : 0);
+    text(o.desc(), 84, y + 22, 12, '#6f93ab', 'left');
+  });
+  text('UP/DOWN select  ·  LEFT/RIGHT/ENTER change  ·  ESC back', W / 2, H - 60, 13, '#7fa6bf');
+  text('Settings are saved automatically.', W / 2, H - 40, 12, '#4f7f9c');
+}
+
+function drawKeys() {
+  panel('CONTROLS');
+  const omni = settings.fireMode === 'omni';
+  const colX = [400, 560], cellW = 140, rowH = 30;
+  const rowY = i => 126 + i * rowH + (i >= 4 ? 8 : 0) + (i >= 8 ? 8 : 0) + (i >= ACTIONS.length ? 12 : 0);
+  text('ACTION', 72, 96, 12, '#6fa8c8', 'left');
+  text('PRIMARY', colX[0], 96, 12, '#6fa8c8');
+  text('ALTERNATE', colX[1], 96, 12, '#6fa8c8');
+
+  ACTIONS.forEach((a, i) => {
+    const y = rowY(i), sel = i === keyRow;
+    // actions that the current fire mode doesn't use are dimmed
+    const inactive = (omni && (a.id === 'fire' || a.id === 'strafe')) || (!omni && FIRE_ACT[a.id]);
+    if (sel) {
+      ctx.fillStyle = 'rgba(92,242,255,0.07)';
+      ctx.fillRect(56, y - 13, W - 112, 26);
+    }
+    const unbound = !settings.keys[a.id][0] && !settings.keys[a.id][1];
+    text(a.label, 72, y, 14, sel ? '#ffffff' : inactive ? '#3f6076' : '#9fc8e0', 'left');
+    if (inactive) text(omni ? '(facing mode)' : '(omni mode)', 214, y, 11, '#3f6076', 'left');
+    else if (unbound) text('NO KEY!', 214, y, 11, '#ff6b6b', 'left');
+    for (let c = 0; c < 2; c++) {
+      const code = settings.keys[a.id][c];
+      const cellSel = sel && c === keyCol;
+      if (cellSel) {
+        ctx.strokeStyle = capturing ? '#ffe14d' : 'rgba(92,242,255,0.7)'; ctx.lineWidth = 1.5;
+        ctx.strokeRect(colX[c] - cellW / 2 + 0.5, y - 11.5, cellW, 23);
+      }
+      if (cellSel && capturing) {
+        if (Math.floor(time * 3) % 2 === 0) text('PRESS A KEY', colX[c], y, 13, '#ffe14d', 'center', 8);
+      } else {
+        text(keyName(code), colX[c], y, 14, code ? (cellSel ? '#ffe14d' : '#e8ffff') : '#3f6076');
+      }
+    }
+  });
+
+  const extra = ['RESET TO DEFAULTS', 'BACK'];
+  extra.forEach((label, k) => {
+    const i = ACTIONS.length + k, y = rowY(i), sel = i === keyRow;
+    if (sel) { ctx.fillStyle = 'rgba(92,242,255,0.07)'; ctx.fillRect(56, y - 13, W - 112, 26); }
+    text(label, W / 2, y, 15, sel ? '#ffe14d' : '#7fa6bf', 'center', sel ? 8 : 0);
+  });
+
+  if (keyMsg) {
+    if (keyMsg.until === undefined) keyMsg.until = time + keyMsg.t;
+    if (time > keyMsg.until) keyMsg = null;
+    else text(keyMsg.text, W / 2, H - 82, 13, keyMsg.bad ? '#ff6b6b' : '#ffe14d', 'center', 6);
+  }
+  text(capturing ? 'Press the key to assign  ·  ESC cancel  ·  DEL clear slot'
+                 : 'UP/DOWN action  ·  LEFT/RIGHT slot  ·  ENTER assign  ·  DEL clear  ·  ESC back',
+       W / 2, H - 58, 12, '#7fa6bf');
+  text('Reserved: Esc Enter P H O M N · arrows always navigate menus · gamepad layout is fixed', W / 2, H - 38, 11, '#4f7f9c');
+}
+
+function render() {
+  ctx.save();
+  if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
+  ctx.drawImage(boardFor(cycle), 0, 0);
+  if (boardFade) {
+    ctx.globalAlpha = Math.max(0, boardFade.t / 1.2);
+    ctx.drawImage(boardFade.from, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+
+  if (state !== 'title') {
+    drawCore();
+    drawItems();
+    for (const e of enemies) drawEnemy(e);
+    for (const b of bullets) drawBullet(b);
+    if (state === 'play') drawPlayer(player, sx(player.gx), sy(player.gy));
+    drawShield();
+    for (const r of rings) {
+      ctx.globalAlpha = Math.max(0, r.t / 0.6);
+      glow(r.color, 16); ctx.strokeStyle = r.color; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.stroke();
+      noGlow(); ctx.globalAlpha = 1;
+    }
+  }
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (const q of particles) {
+    ctx.globalAlpha = Math.max(0, q.life / q.max);
+    ctx.fillStyle = q.color;
+    ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+
+  for (const f of floaters) {
+    ctx.globalAlpha = Math.min(1, f.t * 2);
+    text(f.text, f.x, f.y, 12, f.color, 'center', 6);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  drawHUD();
+
+  if (state === 'title') drawTitle();
+  if (banner && state === 'play') {
+    const a = Math.min(1, banner.t * 2);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(2,5,11,0.6)';
+    ctx.fillRect(0, H / 2 - 50, W, 90);
+    text(banner.text, W / 2, H / 2 - 14, 34, '#5cf2ff', 'center', 18);
+    text(banner.sub, W / 2, H / 2 + 20, 14, '#ff4dff', 'center', 8);
+    ctx.globalAlpha = 1;
+  }
+  if (state === 'gameover') {
+    overlay(0.75);
+    text('SYSTEM COMPROMISED', W / 2, H / 2 - 92, 36, '#ff3b5c', 'center', 20);
+    text('FINAL SCORE ' + score, W / 2, H / 2 - 46, 20, '#e8ffff', 'center', 8);
+    if (score >= hi && score > 0) text('NEW HIGH SCORE!', W / 2, H / 2 - 18, 16, '#ffe14d', 'center', 10);
+    const ready = time >= goReadyAt;
+    GO_CHOICES.forEach((c, i) => {
+      const y = H / 2 + 26 + i * 38, sel = i === goIdx;
+      if (sel) {
+        ctx.fillStyle = 'rgba(92,242,255,0.08)';
+        ctx.fillRect(W / 2 - 130, y - 16, 260, 32);
+        ctx.strokeStyle = 'rgba(92,242,255,0.6)'; ctx.lineWidth = 1;
+        ctx.strokeRect(W / 2 - 129.5, y - 15.5, 259, 31);
+      }
+      ctx.globalAlpha = ready ? 1 : 0.4;
+      text((sel ? '> ' : '  ') + c + (sel ? ' <' : '  '), W / 2, y, 20, sel ? '#ffe14d' : '#7fa6bf', 'center', sel ? 10 : 0);
+      ctx.globalAlpha = 1;
+    });
+    const what = [
+      `Replay wave ${wave} (cycle ${cycle}) with 3 drones. Score resets to 0.`,
+      'Start a new game from wave 1.',
+      'Return to the title screen.',
+    ][goIdx];
+    text(what, W / 2, H / 2 + 140, 13, '#e8ffff');
+    text({ touch: 'STICK select  ·  OK confirm  ·  BACK title screen', pad: 'D-PAD select  ·  A confirm  ·  B title screen', kb: 'UP/DOWN select  ·  ENTER confirm  ·  ESC title screen' }[inputMode()],
+      W / 2, H / 2 + 168, 13, '#7fa6bf');
+  }
+  if (paused) {
+    overlay(0.6);
+    text('PAUSED', W / 2, H / 2, 40, '#5cf2ff', 'center', 18);
+    text({ touch: 'TAP or OK to resume  ·  ? how to play  ·  \u2699 options', pad: 'START/A resume  ·  Y how to play  ·  X options', kb: 'P resume  ·  H how to play  ·  O options' }[inputMode()], W / 2, H / 2 + 36, 14, '#7fa6bf');
+  }
+  if (menu === 'help') drawHelp();
+  if (menu === 'options') drawOptions();
+  if (menu === 'keys') drawKeys();
+  if (toast && time < toast.until) {
+    ctx.fillStyle = 'rgba(2,6,14,0.9)';
+    ctx.fillRect(W / 2 - 150, 58, 300, 28);
+    ctx.strokeStyle = 'rgba(92,242,255,0.5)'; ctx.strokeRect(W / 2 - 149.5, 58.5, 299, 27);
+    text(toast.text, W / 2, 72, 13, '#5cf2ff', 'center', 8);
+  }
+}
+
+// ---------- Main loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  pollGamepad(dt);
+  updateTouch(dt);
+  if (!paused && !menu) update(dt);
+  else time += dt;
+  updateMusic();
+  render();
+  requestAnimationFrame(frame);
+}
+resetPlayer();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
