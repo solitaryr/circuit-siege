@@ -71,6 +71,13 @@ and most USB pads work. Any other joystick is read with an Xbox-style layout.
 - **Turning pads off:** if a device still causes trouble, start the game with
   `python circuit_siege.py --no-gamepad`.
 
+### Demo mode
+
+As in the browser version, leaving the title screen alone for 25 seconds starts
+a self-playing demo, which runs for up to 60 seconds. Any key, click, gamepad
+button or stick movement returns to the title. Demo games never change your
+high score.
+
 ### Troubleshooting input
 
 `python circuit_siege.py --debug-input` prints, to the terminal, the following:

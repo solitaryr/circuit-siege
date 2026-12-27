@@ -33,6 +33,27 @@ Press **Enter** (or **Start** on a gamepad) on the title screen to start.
 
 ![Title screen](screenshots/title.png)
 
+### Demo mode
+
+If the title screen is left alone for **25 seconds**, the game starts playing
+itself.
+
+- **How the pilot plays:** it starts on a random wave from 2 to 5 and plays by
+  the normal rules. It shoots intruders lined up with it, shoots down incoming
+  bolts and hazards, dodges, collects bonuses, and goes back to the core when
+  its charge runs low.
+- **On screen:** a pulsing **DEMO** label and **PRESS ANY KEY TO PLAY**.
+  Sound effects are muted, but the music keeps playing.
+- **Ending it:** any key, gamepad button, stick movement, tap or click returns
+  you to the title screen. That input is swallowed, so it doesn't also start a
+  game.
+- **On its own:** the demo also ends after 60 seconds, or when the pilot runs
+  out of drones, and the title-then-demo cycle repeats.
+- **No effect on your records:** demo games never change your high score or
+  settings.
+
+![Demo mode](screenshots/demo.png)
+
 ### Python version (desktop)
 
 There's also a desktop version written in Python with pygame, in

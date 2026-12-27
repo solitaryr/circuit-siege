@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-iIrLd2acfCGUWYw0o/pWdrK98OqCXhkgKz55964aV4o='; style-src 'sha256-aZZ/Cd1ITVP7d2IMdrBO4ddvi3ZJKnRP0VPHNzw0uPA='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JAMut3cQ+WxGZ7YQVKty6TCLzHCDjRh0CLTboNADTaw='; style-src 'sha256-aZZ/Cd1ITVP7d2IMdrBO4ddvi3ZJKnRP0VPHNzw0uPA='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -171,7 +171,7 @@ function ac() {
   return actx;
 }
 function tone(f, d, type = 'square', v = 0.06, f2 = null, delay = 0) {
-  const a = ac(); if (!a || muted) return;
+  const a = ac(); if (!a || muted || demo) return;
   const t = a.currentTime + delay;
   const o = a.createOscillator(), g = a.createGain();
   o.type = type;
@@ -183,7 +183,7 @@ function tone(f, d, type = 'square', v = 0.06, f2 = null, delay = 0) {
   o.start(t); o.stop(t + d + 0.02);
 }
 function noise(d, v = 0.15, freq = 1800, delay = 0) {
-  const a = ac(); if (!a || muted) return;
+  const a = ac(); if (!a || muted || demo) return;
   const t = a.currentTime + delay;
   const len = Math.floor(a.sampleRate * d);
   const buf = a.createBuffer(1, len, a.sampleRate);
@@ -595,6 +595,93 @@ function menuKey(code, d) {
 let goIdx = 0, goReadyAt = 0;
 const GO_CHOICES = ['CONTINUE', 'RESTART', 'TITLE SCREEN'];
 
+// ---------- Demo / attract mode ----------
+// After DEMO_IDLE seconds untouched on the title screen, the game plays itself for up to
+// DEMO_LENGTH seconds (or until the pilot runs out of drones), then returns to the title.
+// Any key, gamepad press, stick movement, touch or click during the demo returns to the
+// title. Demo games never touch the high score or settings, and sound effects are muted.
+const DEMO_IDLE = 25, DEMO_LENGTH = 60;
+let demo = false, demoT = 0, titleIdle = 0;
+const ai = { move: null, fire: null };
+
+function startDemo() {
+  newGame();
+  demo = true;
+  demoT = DEMO_LENGTH;
+  startWave(2 + Math.floor(Math.random() * 4));   // waves 2-5: several intruder types on show
+  ai.move = ai.fire = null;
+}
+function endDemo() {
+  demo = false;
+  toTitle();
+  score = 0; wave = 1; lives = 3;           // don't leave the demo's numbers in the title HUD
+  titleIdle = 0;
+}
+// any real input: leave the demo (and swallow the input), or restart the title idle timer
+function userActivity() {
+  titleIdle = 0;
+  if (demo) { endDemo(); return true; }
+  return false;
+}
+
+// direction a lane shot from p would travel to hit q, or null if q isn't on p's lane
+function laneTo(p, q) {
+  if (isInt(p.gy) && Math.abs(q.gy - p.gy) < 0.15 && Math.abs(q.gx - p.gx) > 0.05) return q.gx > p.gx ? 'right' : 'left';
+  if (isInt(p.gx) && Math.abs(q.gx - p.gx) < 0.15 && Math.abs(q.gy - p.gy) > 0.05) return q.gy > p.gy ? 'down' : 'up';
+  return null;
+}
+// how attractive a junction is for the pilot: danger is bad, firing lines and bonuses are good
+function demoScoreNode(gx, gy) {
+  let s = 0;
+  for (const e of enemies) {
+    const d = Math.hypot(e.gx - gx, e.gy - gy);
+    if (e.warp > 0) { if (d < 1.2) s -= 3; continue; }
+    if (d < 1.2) s -= 10; else if (d < 2.2) s -= 3;
+    if (!e.phased && (Math.abs(e.gy - gy) < 0.15 || Math.abs(e.gx - gx) < 0.15) && d >= 2) s += 2.5;
+  }
+  for (const b of bullets) {
+    if (b.owner !== 'e') continue;
+    if (Math.abs(b.gy - gy) < 0.15 && Math.sign(gx - b.gx) === b.dx && Math.abs(gx - b.gx) < 4) s -= 6;
+    if (Math.abs(b.gx - gx) < 0.15 && Math.sign(gy - b.gy) === b.dy && Math.abs(gy - b.gy) < 4) s -= 6;
+  }
+  for (const it of items) {
+    const d = Math.hypot(it.gx - gx, it.gy - gy);
+    if (ITEMS[it.kind].good) s += 4 / (1 + d); else if (d < 0.5) s -= 8;
+  }
+  if (player.ammo < 10 && core.ready && !fxOn('lockout')) s += 8 / (1 + Math.hypot(CX - gx, CY - gy));
+  return s - 0.15 * (Math.abs(gx - CX) + Math.abs(gy - CY)) + Math.random() * 0.6;
+}
+function demoPilot() {
+  const p = player;
+  // fire: nearest intruder on my lane, an incoming bolt, or a hazard
+  let best = null, bd = 1e9;
+  const consider = (q, d) => { const dd = dist(p, q); if (d && dd < bd) { bd = dd; best = d; } };
+  for (const e of enemies) if (e.warp <= 0 && !e.phased) consider(e, laneTo(p, e));
+  for (const b of bullets) {
+    if (b.owner !== 'e') continue;
+    const d = laneTo(p, b);
+    if (d && b.dx === -DIRS[d][0] && b.dy === -DIRS[d][1]) consider(b, d);
+  }
+  for (const it of items) if (!ITEMS[it.kind].good) consider(it, laneTo(p, it));
+  ai.fire = best;
+  // move: pick the best neighbouring junction; between junctions, back off from head-on threats
+  if (atNode(p) || !p.dir) {
+    const gx = Math.round(p.gx), gy = Math.round(p.gy);
+    let pick = null, bs = demoScoreNode(gx, gy) + 0.3;
+    for (const d of DIR_LIST) {
+      if (!canGo({ gx, gy }, d)) continue;
+      const sc = demoScoreNode(gx + DIRS[d][0], gy + DIRS[d][1]) - (d === OPP[p.dir] ? 0.4 : 0);
+      if (sc > bs) { bs = sc; pick = d; }
+    }
+    ai.move = pick;
+  } else {
+    const [dx, dy] = DIRS[p.dir];
+    const bolt = bullets.some(b => b.owner === 'e' && laneTo(p, b) === p.dir && b.dx === -dx && b.dy === -dy && dist(p, b) < 2.2);
+    const foe = enemies.some(e => e.warp <= 0 && !e.phased && laneTo(p, e) === p.dir && dist(p, e) < 1.3);
+    ai.move = bolt || foe ? OPP[p.dir] : p.dir;
+  }
+}
+
 function toTitle() {
   state = 'title'; paused = false; menu = null;
   cycle = 1; boardFade = null;
@@ -639,6 +726,7 @@ function handleKeyDown(code, repeat = false) {
 addEventListener('keydown', ev => {
   ac();
   pad.lastUsed = false; touch.lastUsed = false;
+  if (userActivity()) { ev.preventDefault(); return; }
   const act = bindMap[ev.code];
   if (act || ARROWS[ev.code] || ev.code === 'Space' || (menu === 'keys' && capturing)) ev.preventDefault();
   handleKeyDown(ev.code, ev.repeat);
@@ -652,7 +740,7 @@ addEventListener('keyup', ev => {
 });
 addEventListener('blur', () => {
   clearInput();
-  if (state === 'play') paused = true;
+  if (state === 'play' && !demo) paused = true;   // the demo keeps running in the background
 });
 
 // ---------- Gamepad (standard mapping: Xbox / PlayStation / most USB pads) ----------
@@ -702,6 +790,9 @@ function pollGamepad(dt) {
   const rstick = stickDir(ax(2), ax(3));
   const face = now.y ? 'up' : now.a ? 'down' : now.x ? 'left' : now.b ? 'right' : null;
   if (move || rstick || Object.values(now).some(Boolean)) { pad.lastUsed = true; touch.lastUsed = false; ac(); }
+  const padActive = Object.keys(now).some(pressed) || (move && move !== pad.prevMove) || (rstick && rstick !== pad.prevR);
+  pad.prevMove = move; pad.prevR = rstick;
+  if (padActive && userActivity()) return;
 
   const inGame = (state === 'play' || state === 'dying') && !paused && !menu;
   if (inGame) {
@@ -761,6 +852,9 @@ function enableTouch() {
 // anything else gets them the first time the screen is actually touched.
 if (window.matchMedia && matchMedia('(pointer: coarse)').matches) { enableTouch(); touch.lastUsed = true; }
 addEventListener('touchstart', () => { enableTouch(); touch.lastUsed = true; pad.lastUsed = false; ac(); }, { passive: true });
+addEventListener('pointerdown', ev => {
+  if (userActivity()) { ev.preventDefault(); ev.stopPropagation(); }
+}, true);
 
 function stickDirFrom(dx, dy, r) {
   if (Math.hypot(dx, dy) < r * 0.28) return null;
@@ -1029,7 +1123,7 @@ function addScore(n, x, y, color = '#fff') {
     sfx.life();
     floaters.push({ x: sx(player.gx), y: sy(player.gy) - 20, text: '1UP', t: 1.5, color: '#7fffb0' });
   }
-  if (score > hi) { hi = score; localStorage.setItem('circuitSiegeHi', hi); }
+  if (score > hi && !demo) { hi = score; localStorage.setItem('circuitSiegeHi', hi); }
 }
 
 function burst(x, y, color, n = 18, spd = 160, life = 0.6) {
@@ -1227,7 +1321,7 @@ function applyItem(it) {
 // ---------- Player ----------
 // omni fire direction that can't be fired from the current spot (mid-lane, across it)
 function pendingCrossShot() {
-  if (settings.fireMode !== 'omni') return null;
+  if (demo || settings.fireMode !== 'omni') return null;
   const tap = fireTapT > 0 && fireTap !== 'face' ? fireTap : null;
   const d = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || tap;
   return d && !canFire(player, d) ? d : null;
@@ -1243,7 +1337,7 @@ function updatePlayer(dt) {
   p.fireCd -= dt;
   p.inv -= dt;
   fireTapT -= dt;
-  const want = held[held.length - 1] || pad.move || touch.move;
+  const want = demo ? ai.move : (held[held.length - 1] || pad.move || touch.move);
   if (want) {
     if (!atNode(p)) {
       const [dx] = DIRS[want];
@@ -1261,7 +1355,7 @@ function updatePlayer(dt) {
     const pend = pendingCrossShot();
     stepMove(p, p.speed * (fxOn('slug') ? 0.5 : 1) * dt, e => (pend && shotReady()) ? null : (canGo(e, want) ? want : null));
     // facing is locked while strafing (facing mode) or while holding a fire key (omni mode)
-    const lockFace = settings.fireMode === 'facing' ? (shiftHeld || pad.strafe || touch.strafe) : (fireDirs.length > 0 || !!pad.fire || !!touch.fire);
+    const lockFace = demo ? !!ai.fire : settings.fireMode === 'facing' ? (shiftHeld || pad.strafe || touch.strafe) : (fireDirs.length > 0 || !!pad.fire || !!touch.fire);
     if (!lockFace) {
       if (p.dir) p.face = p.dir;
       else if (atNode(p)) p.face = want;
@@ -1274,7 +1368,8 @@ function updatePlayer(dt) {
   // a tap is remembered briefly, so a quick press still fires (and a cross-lane tap fires at the next junction)
   const tap = fireTapT > 0 ? fireTap : null;
   let fdir = null;
-  if (settings.fireMode === 'omni') fdir = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || (tap !== 'face' ? tap : null);
+  if (demo) fdir = ai.fire;
+  else if (settings.fireMode === 'omni') fdir = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || (tap !== 'face' ? tap : null);
   else if (fireHeld || pad.fireBtn || touch.fireBtn || tap === 'face') fdir = p.face;
   if (fdir && p.fireCd <= 0) {
     const mine = bullets.filter(b => b.owner === 'p').length;
@@ -1352,6 +1447,8 @@ function update(dt) {
         }
         enemies = enemies.filter(e => !e.dead);
         state = 'play';
+      } else if (demo) {
+        endDemo();
       } else {
         state = 'gameover';
         goIdx = 0; goReadyAt = time + 1.2;   // short delay so frantic firing doesn't skip the screen
@@ -2144,6 +2241,18 @@ function render() {
   drawHUD();
 
   if (state === 'title') drawTitle();
+  if (demo) {
+    const a = 0.65 + Math.sin(time * 4) * 0.35;
+    ctx.globalAlpha = a;
+    text('DEMO', W / 2, OY - 18, 18, '#ff4dff', 'center', 10);
+    ctx.globalAlpha = 1;
+    if (Math.floor(time * 2) % 2 === 0) {
+      const prompt = { touch: 'TAP TO PLAY', pad: 'PRESS ANY BUTTON TO PLAY', kb: 'PRESS ANY KEY TO PLAY' }[inputMode()];
+      ctx.fillStyle = 'rgba(2,5,11,0.7)';
+      ctx.fillRect(W / 2 - 170, sy(NY - 1) - 50, 340, 30);
+      text(prompt, W / 2, sy(NY - 1) - 35, 16, '#ffe14d', 'center', 8);
+    }
+  }
   if (banner && state === 'play') {
     const a = Math.min(1, banner.t * 2);
     ctx.globalAlpha = a;
@@ -2203,6 +2312,13 @@ function frame(now) {
   last = now;
   pollGamepad(dt);
   updateTouch(dt);
+  if (state === 'title' && !menu) {
+    if ((titleIdle += dt) >= DEMO_IDLE) startDemo();
+  } else if (!demo) titleIdle = 0;
+  if (demo && !paused) {
+    demoPilot();
+    if ((demoT -= dt) <= 0) endDemo();
+  }
   if (!paused && !menu) update(dt);
   else time += dt;
   updateMusic();

@@ -70,6 +70,7 @@ DIR_LIST = ['up', 'down', 'left', 'right']
 ANG = {'right': 0.0, 'down': math.pi / 2, 'left': math.pi, 'up': -math.pi / 2}
 
 MAX_AMMO = 40
+DEMO_IDLE, DEMO_LENGTH = 25, 60   # demo starts after this long idle on the title, and runs this long
 TAP_MEMORY = 0.35          # seconds a fire-key tap stays valid if the key is already released
 MAX_PLAYER_SHOTS = 3
 CORE_CD = 6                # seconds for the core to recharge after use
@@ -552,6 +553,7 @@ class Audio:
         self.ok = pygame.mixer.get_init() is not None
         self.sfx = build_sfx() if self.ok else {}
         self.muted = False
+        self.demo = False                 # sound effects are silent during the demo
         self.music_cache = {}
         self.music_key = None
         self.music_chan = pygame.mixer.Channel(0) if self.ok else None
@@ -569,7 +571,7 @@ class Audio:
                 _t.sleep(0.05)            # leave the game loop plenty of room
 
     def play(self, name):
-        if self.ok and not self.muted:
+        if self.ok and not self.muted and not self.demo:
             self.sfx[name].play()
 
     def music(self, key, volume):
@@ -947,6 +949,8 @@ class Game:
         self.shake = 0.0
         self.quit = False
         self.score, self.lives, self.next_life = 0, 3, 10000
+        self.demo, self.demo_t, self.title_idle = False, 0.0, 0.0
+        self.ai = Obj(move=None, fire=None)
         self.rebuild_bindings()
         self.reset_world()
         self.wave = 1
@@ -1048,6 +1052,107 @@ class Game:
         self.state, self.paused = 'play', False
         self.clear_input()
 
+    # ---------------- demo / attract mode ----------------
+    # After DEMO_IDLE seconds untouched on the title screen, the game plays itself for up to
+    # DEMO_LENGTH seconds (or until the pilot runs out of drones), then returns to the title.
+    # Any key, gamepad press, stick movement or click returns to the title immediately.
+    # Demo games never touch the high score or settings, and sound effects are muted.
+    def start_demo(self):
+        self.new_game()
+        self.demo = self.audio.demo = True
+        self.demo_t = DEMO_LENGTH
+        self.start_wave(random.randint(2, 5))      # several intruder types on show
+        self.ai.move = self.ai.fire = None
+
+    def end_demo(self):
+        self.demo = self.audio.demo = False
+        self.to_title()
+        self.score, self.wave, self.lives = 0, 1, 3  # don't leave the demo's numbers in the HUD
+        self.title_idle = 0.0
+
+    def user_activity(self):
+        """Real input: leave the demo (input is swallowed) or restart the title idle timer."""
+        self.title_idle = 0.0
+        if self.demo:
+            self.end_demo()
+            return True
+        return False
+
+    @staticmethod
+    def lane_to(p, q):
+        """Direction a lane shot from p travels to hit q, or None if q isn't on p's lane."""
+        if is_int(p.gy) and abs(q.gy - p.gy) < 0.15 and abs(q.gx - p.gx) > 0.05:
+            return 'right' if q.gx > p.gx else 'left'
+        if is_int(p.gx) and abs(q.gx - p.gx) < 0.15 and abs(q.gy - p.gy) > 0.05:
+            return 'down' if q.gy > p.gy else 'up'
+        return None
+
+    def demo_score_node(self, gx, gy):
+        """How attractive a junction is for the pilot: danger is bad, firing lines and bonuses good."""
+        s = 0.0
+        for e in self.enemies:
+            d = math.hypot(e.gx - gx, e.gy - gy)
+            if e.warp > 0:
+                s -= 3 if d < 1.2 else 0
+                continue
+            s -= 10 if d < 1.2 else 3 if d < 2.2 else 0
+            if not e.phased and (abs(e.gy - gy) < 0.15 or abs(e.gx - gx) < 0.15) and d >= 2:
+                s += 2.5
+        for b in self.bullets:
+            if b.owner != 'e':
+                continue
+            if abs(b.gy - gy) < 0.15 and (gx - b.gx) * b.dx > 0 and abs(gx - b.gx) < 4:
+                s -= 6
+            if abs(b.gx - gx) < 0.15 and (gy - b.gy) * b.dy > 0 and abs(gy - b.gy) < 4:
+                s -= 6
+        for it in self.items:
+            d = math.hypot(it.gx - gx, it.gy - gy)
+            if ITEMS[it.kind]['good']:
+                s += 4 / (1 + d)
+            elif d < 0.5:
+                s -= 8
+        if self.player.ammo < 10 and self.core.ready and not self.fx_on('lockout'):
+            s += 8 / (1 + math.hypot(CX - gx, CY - gy))
+        return s - 0.15 * (abs(gx - CX) + abs(gy - CY)) + random.random() * 0.6
+
+    def demo_pilot(self):
+        p, ai = self.player, self.ai
+        best, bd = None, 1e9
+
+        def consider(q, d):
+            nonlocal best, bd
+            dd = dist(p, q)
+            if d and dd < bd:
+                best, bd = d, dd
+        for e in self.enemies:
+            if e.warp <= 0 and not e.phased:
+                consider(e, self.lane_to(p, e))
+        for b in self.bullets:
+            if b.owner == 'e':
+                d = self.lane_to(p, b)
+                if d and b.dx == -DIRS[d][0] and b.dy == -DIRS[d][1]:
+                    consider(b, d)
+        for it in self.items:
+            if not ITEMS[it.kind]['good']:
+                consider(it, self.lane_to(p, it))
+        ai.fire = best
+        if at_node(p) or not p.dir:
+            gx, gy = round(p.gx), round(p.gy)
+            pick, bs = None, self.demo_score_node(gx, gy) + 0.3
+            for d in DIR_LIST:
+                if not can_go(Obj(gx=float(gx), gy=float(gy)), d):
+                    continue
+                sc = self.demo_score_node(gx + DIRS[d][0], gy + DIRS[d][1]) - (0.4 if d == OPP.get(p.dir) else 0)
+                if sc > bs:
+                    pick, bs = d, sc
+            ai.move = pick
+        else:
+            dx, dy = DIRS[p.dir]
+            bolt = any(b.owner == 'e' and self.lane_to(p, b) == p.dir and b.dx == -dx and b.dy == -dy and dist(p, b) < 2.2
+                       for b in self.bullets)
+            foe = any(e.warp <= 0 and not e.phased and self.lane_to(p, e) == p.dir and dist(p, e) < 1.3 for e in self.enemies)
+            ai.move = OPP[p.dir] if bolt or foe else p.dir
+
     def to_title(self):
         self.state, self.paused, self.menu = 'title', False, None
         self.cycle, self.board_fade = 1, None
@@ -1083,7 +1188,7 @@ class Game:
             self.lives += 1
             self.audio.play('life')
             self.floaters.append(Obj(x=sx(self.player.gx), y=sy(self.player.gy) - 20, text='1UP', t=1.5, color=hexc('#7fffb0')))
-        if self.score > self.hi:
+        if self.score > self.hi and not self.demo:
             self.hi = self.score
 
     def burst(self, x, y, color, n=18, spd=160, life=0.6):
@@ -1247,7 +1352,7 @@ class Game:
     # ---------------- player ----------------
     def _pending_cross_shot(self):
         """Omni fire direction that can't be fired from the current spot (mid-lane, across it)."""
-        if self.cfg['fireMode'] != 'omni':
+        if self.demo or self.cfg['fireMode'] != 'omni':
             return None
         tap = self.fire_tap if self.fire_tap_t > 0 and self.fire_tap != 'face' else None
         d = (self.fire_dirs[-1] if self.fire_dirs else None) or self.pad.fire or tap
@@ -1263,7 +1368,7 @@ class Game:
         p = self.player
         p.fire_cd -= dt
         p.inv -= dt
-        want = (self.held[-1] if self.held else None) or self.pad.move
+        want = self.ai.move if self.demo else (self.held[-1] if self.held else None) or self.pad.move
         if want:
             if not at_node(p):
                 dx = DIRS[want][0]
@@ -1288,7 +1393,7 @@ class Game:
             if self.cfg['fireMode'] == 'facing':
                 lock = self.shift_held or self.pad.strafe
             else:
-                lock = bool(self.fire_dirs) or bool(self.pad.fire)
+                lock = bool(self.fire_dirs) or bool(self.pad.fire) or (self.demo and bool(self.ai.fire))
             if not lock:
                 if p.dir:
                     p.face = p.dir
@@ -1303,7 +1408,9 @@ class Game:
         self.fire_tap_t -= dt
         tap = self.fire_tap if self.fire_tap_t > 0 else None
         fdir = None
-        if self.cfg['fireMode'] == 'omni':
+        if self.demo:
+            fdir = self.ai.fire
+        elif self.cfg['fireMode'] == 'omni':
             fdir = (self.fire_dirs[-1] if self.fire_dirs else None) or self.pad.fire or (tap if tap != 'face' else None)
         elif self.fire_held or self.pad.fire_btn or tap == 'face':
             fdir = p.face
@@ -1401,6 +1508,8 @@ class Game:
                     self.reset_player()
                     self.enemies = [e for e in self.enemies if math.hypot(e.gx - CX, e.gy - CY) >= 3]
                     self.state = 'play'
+                elif self.demo:
+                    self.end_demo()
                 else:
                     self.state = 'gameover'
                     self.go_idx, self.go_ready_at = 0, self.time + 1.2
@@ -1768,6 +1877,8 @@ class Game:
               pygame.K_UP: 'ArrowUp', pygame.K_DOWN: 'ArrowDown', pygame.K_LEFT: 'ArrowLeft', pygame.K_RIGHT: 'ArrowRight'}
 
     def handle_event(self, ev):
+        if ev.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) and self.user_activity():
+            return                                  # the input that ends the demo is swallowed
         if ev.type == pygame.KEYDOWN:
             self.pad.last_used = False
             name = pygame.key.name(ev.key)
@@ -1795,7 +1906,7 @@ class Game:
         elif ev.type == pygame.WINDOWFOCUSLOST:
             dbg('window focus LOST (inputs cleared, game paused)')
             self.clear_input()
-            if self.state == 'play':
+            if self.state == 'play' and not self.demo:
                 self.paused = True
 
     def poll_pad(self, dt):
@@ -1836,6 +1947,9 @@ class Game:
             if not pd.last_used:
                 dbg(f'gamepad became ACTIVE: move={move} rstick={rstick} buttons={[k for k, v in now.items() if v]}')
             pd.last_used = True
+            if self.user_activity():
+                pd.prev = dict(now, _move=move, _r=rstick)
+                return
         now = dict(now, _move=move, _r=rstick)
         pd.prev = now
         if not pd.last_used:
@@ -1896,6 +2010,17 @@ class Game:
     # ---------------- per-frame ----------------
     def frame(self, dt):
         self.poll_pad(dt)
+        if self.state == 'title' and not self.menu:
+            self.title_idle += dt
+            if self.title_idle >= DEMO_IDLE:
+                self.start_demo()
+        elif not self.demo:
+            self.title_idle = 0.0
+        if self.demo and not self.paused:
+            self.demo_pilot()
+            self.demo_t -= dt
+            if self.demo_t <= 0:
+                self.end_demo()
         if not self.paused and not self.menu:
             self.update(dt)
         else:
@@ -1958,6 +2083,14 @@ class Game:
         self.draw_hud()
         if self.state == 'title':
             self.draw_title()
+        if self.demo:
+            text(cv, 'DEMO', W / 2, OY - 18, 18, MAGENTA, blur=6, alpha=int(255 * (0.65 + math.sin(self.time * 4) * 0.35)))
+            if int(self.time * 2) % 2 == 0:
+                band = pygame.Surface((round(340 * S), round(30 * S)), pygame.SRCALPHA)
+                band.fill((2, 5, 11, 180))
+                cv.blit(band, ((W / 2 - 170) * S, (sy(NY - 1) - 50) * S))
+                text(cv, 'PRESS ANY BUTTON TO PLAY' if self.pad.last_used else 'PRESS ANY KEY TO PLAY',
+                     W / 2, sy(NY - 1) - 35, 16, YELLOW, blur=5)
         if self.banner and self.state == 'play':
             a = min(1.0, self.banner.t * 2)
             band = pygame.Surface((cv.get_width(), round(90 * S)), pygame.SRCALPHA)
