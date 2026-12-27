@@ -80,7 +80,7 @@ the browser version. Each player picks **KEYBOARD**, **GAMEPAD 1-4** (in the
 order printed at startup) or **COMPUTER**, plus a drone icon and colour. Only
 one player can use the keyboard, and each gamepad drives only its own player.
 Any gamepad can still pause and navigate menus. Solo players can choose their
-drone icon in **Options → Drone icon**. The rules (separate scores,
+drone icon and colour in **Options → Drone icon / Drone colour**. The rules (separate scores,
 two cores, respawning, friendly fire, the Misfire hazard and the co-op high
 score table) are described in the [main README](../README.md#two-players-co-op).
 

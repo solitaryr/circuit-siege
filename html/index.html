@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4Im7k60KzDb9uEYfu0/E+K6rtOUHy+gUgALZLFqNRqo='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-V9HyQ9LfKUqSf1my54gEZYyrREh9uc86mSEp+SnSizw='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -577,6 +577,16 @@ const OPTIONS = [
       const su = settings.setup, n = LOOK_ICONS.length;
       su[0].icon = (su[0].icon + (dir < 0 ? n - 1 : 1)) % n;
       if (su[1].icon === su[0].icon) cycleLook(1, 'icon', n, dir);   // player 2 steps aside
+    },
+  },
+  {
+    label: 'DRONE COLOR',
+    value: () => `< ${LOOK_COLORS[settings.setup[0].color].name} >`,
+    desc: () => 'Drone, shot and core color (P1\'s in co-op).',
+    toggle: dir => {
+      const su = settings.setup, n = LOOK_COLORS.length;
+      su[0].color = (su[0].color + (dir < 0 ? n - 1 : 1)) % n;
+      if (su[1].color === su[0].color) cycleLook(1, 'color', n, dir);   // player 2 steps aside
     },
   },
   {
@@ -2971,9 +2981,10 @@ function drawHelp() {
 }
 
 function drawOptions() {
-  drawMenuList('OPTIONS', OPTIONS, optIdx, 96, 48);
-  const i = OPTIONS.findIndex(o => o.label === 'DRONE ICON');      // preview beside the choice
-  drawPlayer({ face: 'right', inv: 0, look: settings.setup[0] }, 466, 96 + i * 48);
+  drawMenuList('OPTIONS', OPTIONS, optIdx, 92, 44);
+  // preview beside the DRONE ICON / DRONE COLOR choice (whichever is selected)
+  const ic = OPTIONS.findIndex(o => o.label === 'DRONE ICON'), i = optIdx === ic + 1 ? ic + 1 : ic;
+  drawPlayer({ face: 'right', inv: 0, look: settings.setup[0] }, 466, 92 + i * 44);
 }
 function drawGameplay() { drawMenuList('GAMEPLAY', GAMEPLAY, gpIdx, 90, 38); }
 function drawSetup() {

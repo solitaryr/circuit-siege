@@ -19,7 +19,7 @@ class InputMixin:
         if self.state in ('play', 'dying'):
             self.paused = True
 
-    OPTIONS = ['FIRE MODE', 'CONTROLS', 'GAMEPLAY', 'DRONE ICON', 'MUSIC', 'SOUND FX', 'HIGH SCORES', 'QUIT GAME', 'BACK']
+    OPTIONS = ['FIRE MODE', 'CONTROLS', 'GAMEPLAY', 'DRONE ICON', 'DRONE COLOR', 'MUSIC', 'SOUND FX', 'HIGH SCORES', 'QUIT GAME', 'BACK']
     GAMEPLAY = ['DIFFICULTY', 'STARTING DRONES', 'MINE LAYER', 'SHOT HAZARDS', 'FOES TAKE BONUSES',
                 'FRIENDLY FIRE', 'FRIENDLY FIRE EFFECT', 'SCREEN SHAKE', 'REDUCE FLASHING', 'DEMO MODE',
                 'RESET TO DEFAULTS', 'BACK']
@@ -89,6 +89,7 @@ class InputMixin:
             'CONTROLS': 'CONFIGURE >',
             'GAMEPLAY': 'ADJUST >',
             'DRONE ICON': f"< {LOOK_ICONS[c['setup'][0]['icon']]} >",
+            'DRONE COLOR': f"< {LOOK_COLORS[c['setup'][0]['color']][0]} >",
             'MUSIC': f'< {MUSIC_NAMES[c["music"]]} >',
             'SOUND FX': self._on_off(c['sound']),
             'HIGH SCORES': 'VIEW >',
@@ -120,6 +121,7 @@ class InputMixin:
             'CONTROLS': 'Assign keys for movement and firing directions.',
             'GAMEPLAY': f"{c['difficulty'].upper()} · {c['startDrones']} drones · Mine Layer {'on' if c['mineLayer'] else 'off'} · more",
             'DRONE ICON': "Your drone's shape (also player 1's in co-op).",
+            'DRONE COLOR': "Drone, shot and core colour (P1's in co-op).",
             'MUSIC': 'Background music volume. N toggles music in-game.',
             'SOUND FX': 'Synthesized sound effects. M toggles this in-game.',
             'HIGH SCORES': 'The top 10 solo and co-op scores with initials.',
@@ -163,6 +165,11 @@ class InputMixin:
             su[0]['icon'] = (su[0]['icon'] + (-1 if d < 0 else 1)) % n
             if su[1]['icon'] == su[0]['icon']:     # player 2 steps aside
                 self.cycle_look(1, 'icon', n, d)
+        elif label == 'DRONE COLOR':
+            su, n = c['setup'], len(LOOK_COLORS)
+            su[0]['color'] = (su[0]['color'] + (-1 if d < 0 else 1)) % n
+            if su[1]['color'] == su[0]['color']:   # player 2 steps aside
+                self.cycle_look(1, 'color', n, d)
         elif label == 'MUSIC':
             n = len(MUSIC_LEVELS)
             c['music'] = (c['music'] + 1) % n if d == 0 else max(0, min(n - 1, c['music'] + d))

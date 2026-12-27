@@ -60,10 +60,14 @@ class SetupScreenTests(unittest.TestCase):
         su = g.cfg['setup']
         self.assertEqual(su[0]['icon'], 1)
         self.assertNotEqual(su[1]['icon'], 1)
+        g.opt_idx = g.OPTIONS.index('DRONE COLOR')
+        key(g, pygame.K_RIGHT)                                # GOLD: player 2's colour, so player 2 steps aside
+        self.assertEqual(su[0]['color'], 1)
+        self.assertNotEqual(su[1]['color'], 1)
         g.render()
         key(g, pygame.K_ESCAPE)
         g.new_game()
-        self.assertEqual(g.player.icon, 1)
+        self.assertEqual((g.player.icon, g.player.color), (1, 1))
         self.assertEqual(settings.load_config()['setup'][0]['icon'], 1)
 
     def test_start_needs_connected_gamepads(self):

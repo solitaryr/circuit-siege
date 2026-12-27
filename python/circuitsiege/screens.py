@@ -450,10 +450,11 @@ class ScreensMixin:
             text(cv, 'ESC / H / ENTER TO RETURN', W / 2, H - 42, 14, YELLOW, blur=4)
 
     def draw_options(self):
-        self.draw_menu_list('OPTIONS', self.OPTIONS, self.opt_idx, 96, 48)
-        su = self.cfg['setup'][0]                  # preview beside the DRONE ICON choice
-        self.draw_player(Obj(face='right', inv=0, icon=su['icon'], color=su['color']), 466,
-                         96 + self.OPTIONS.index('DRONE ICON') * 48, title=True)
+        self.draw_menu_list('OPTIONS', self.OPTIONS, self.opt_idx, 92, 44)
+        su = self.cfg['setup'][0]                  # preview beside DRONE ICON / DRONE COLOR (whichever is selected)
+        ic = self.OPTIONS.index('DRONE ICON')
+        row = ic + 1 if self.opt_idx == ic + 1 else ic
+        self.draw_player(Obj(face='right', inv=0, icon=su['icon'], color=su['color']), 466, 92 + row * 44, title=True)
 
     def draw_gameplay(self):
         self.draw_menu_list('GAMEPLAY', self.GAMEPLAY, self.gp_idx, 90, 38)

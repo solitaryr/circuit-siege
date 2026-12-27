@@ -83,9 +83,9 @@ title screen (gamepad **B**, or the **2P** button on a touch screen) to open the
 - **Colour:** cyan, gold, lime, pink, orange or white.
 
 The two players always differ in icon and colour, and in solo games player 1's
-icon and colour are used too. Solo players can also change the icon from
-**Options → Drone icon**. If it matches player 2's icon, player 2 switches to
-another one. **START GAME** begins. It checks that any chosen
+icon and colour are used too. Solo players can also change them from
+**Options → Drone icon / Drone colour**. If either matches player 2's, player 2
+switches to another one. **START GAME** begins. It checks that any chosen
 gamepad is connected. Your choices are saved.
 
 ![Two-player setup](screenshots/two-players.png)
@@ -200,8 +200,9 @@ gamepad or the computer. The screenshots below show such a game.
 
 Pick one in the **Options** menu (press **O**). The Options menu also sets the
 music volume (Off / Low / Med / High), turns sound effects on or off, and picks
-your **drone icon** (Hex by default, or Dart, Diamond or Orb), shown beside the
-choice. The icon is also player 1's in co-op.
+your **drone icon** (Hex by default, or Dart, Diamond or Orb) and **drone
+colour** (cyan by default, or gold, lime, pink, orange or white), with a preview
+beside the choice. These are also player 1's icon and colour in co-op.
 
 - **Omni (I J K L):** fire in any of the four directions while moving
   however you like, twin-stick style. Your drone turns to face its shots.

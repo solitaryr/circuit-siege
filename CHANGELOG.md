@@ -9,6 +9,14 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-27
+
+### Added
+- **Options → Drone colour** (both versions): solo players pick their drone's
+  colour (cyan by default), which also colours their shots and core. It is
+  player 1's colour in co-op too, and player 2 switches colour if the two would
+  match. The preview follows whichever drone row is selected.
+
 ## [1.9.0] - 2026-12-27
 
 ### Added
@@ -281,7 +289,8 @@ First public release of the browser version, playable at
 - A three-page how-to-play screen and an options menu.
 - Deployment to GitHub Pages via GitHub Actions.
 
-[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/solitaryr/circuit-siege/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/solitaryr/circuit-siege/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/solitaryr/circuit-siege/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/solitaryr/circuit-siege/compare/v1.6.1...v1.7.0
