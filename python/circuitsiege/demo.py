@@ -6,7 +6,7 @@ import math
 import random
 
 from .util import is_int, Obj
-from .grid import at_node, can_go, CX, CY, DIR_LIST, DIRS, dist, OPP
+from .grid import at_node, can_go, DIR_LIST, DIRS, dist, OPP
 from .tables import DEMO_BONUS_PULL, DEMO_BONUS_STEER, DEMO_LENGTH, ITEMS
 
 
@@ -22,16 +22,17 @@ class DemoMixin:
         self.new_game()
         self.demo = self.audio.demo = True
         self.demo_t = DEMO_LENGTH
+        self.players[0].dev = 'cpu'                # the computer pilot flies the drone
         self.start_wave(random.randint(2, 5))      # several intruder types on show
-        self.ai.move = self.ai.fire = None
 
     def end_demo(self, show_scores=False):
         self.demo = self.audio.demo = False
-        self.to_title()
-        self.score, self.wave, self.lives = 0, 1, 3  # don't leave the demo's numbers in the HUD
+        self.to_title()                              # also resets the title HUD numbers
+        self.wave = 1
         self.title_idle = 0.0
-        if show_scores and self.cfg['scores']:       # attract loop: show the table for a while
+        if show_scores and (self.cfg['scores'] or self.cfg['coopScores']):   # attract loop: show the table
             self.menu, self.menu_t, self.score_highlight = 'scores', 8.0, -1
+            self.scores_view = 'solo' if self.cfg['scores'] else 'coop'
 
     def user_activity(self):
         """Real input: leave the demo (input is swallowed) or restart the title idle timer."""
@@ -50,8 +51,8 @@ class DemoMixin:
             return 'down' if q.gy > p.gy else 'up'
         return None
 
-    def demo_score_node(self, gx, gy):
-        """How attractive a junction is for the pilot: danger is bad, firing lines and bonuses good."""
+    def demo_score_node(self, p, gx, gy):
+        """How attractive a junction is for pilot p: danger is bad, firing lines and bonuses good."""
         s = 0.0
         for e in self.enemies:
             d = math.hypot(e.gx - gx, e.gy - gy)
@@ -82,18 +83,30 @@ class DemoMixin:
         for m in self.emines:
             if math.hypot(m.gx - gx, m.gy - gy) < 0.5:
                 s -= 12
-        if self.player.ammo < 10 and self.core.ready and not self.fx_on('lockout'):
-            s += 8 / (1 + math.hypot(CX - gx, CY - gy))
-        return s - 0.15 * (abs(gx - CX) + abs(gy - CY)) + random.random() * 0.6
+        if p.ammo < 10 and not self.fx_on('lockout'):
+            for c in self.cores:
+                if c.ready:
+                    s += 8 / (1 + math.hypot(c.gx - gx, c.gy - gy))
+        for q in self.players:                  # two players: keep some room from the partner
+            if q is not p and not q.dead and math.hypot(q.gx - gx, q.gy - gy) < 1.5:
+                s -= 6 if self.ff_on() else 3
+        home = self.core_for(p)                 # drift back toward its own core
+        return s - 0.15 * (abs(gx - home.gx) + abs(gy - home.gy)) + random.random() * 0.6
 
-    def demo_pilot(self):
-        p, ai = self.player, self.ai
+    def demo_pilot(self, p=None):
+        """The computer pilot: used by the demo and by a COMPUTER player in a two-player game."""
+        p = p or self.players[0]
+        ai = p.ai
         best, bd = None, 1e9
+
+        def partner_in_way(d, dd):              # never shoot through a partner with friendly fire on
+            return self.ff_on() and any(q is not p and not q.dead and self.lane_to(p, q) == d and dist(p, q) < dd
+                                        for q in self.players)
 
         def consider(q, d):
             nonlocal best, bd
             dd = dist(p, q)
-            if d and dd < bd:
+            if d and dd < bd and not partner_in_way(d, dd):
                 best, bd = d, dd
         for e in self.enemies:
             if e.warp <= 0 and not e.phased:
@@ -109,15 +122,15 @@ class DemoMixin:
         for m in self.emines:
             consider(m, self.lane_to(p, m))
         ai.fire = best
-        if self.mine_stock > 0 and at_node(p) and any(e.warp <= 0 and not e.phased and dist(p, e) < 2.2 for e in self.enemies):
-            self.drop_mine()
+        if p.mine_stock > 0 and at_node(p) and any(e.warp <= 0 and not e.phased and dist(p, e) < 2.2 for e in self.enemies):
+            self.drop_mine(p)
         if at_node(p) or not p.dir:
             gx, gy = round(p.gx), round(p.gy)
-            pick, bs = None, self.demo_score_node(gx, gy) + 0.3
+            pick, bs = None, self.demo_score_node(p, gx, gy) + 0.3
             for d in DIR_LIST:
                 if not can_go(Obj(gx=float(gx), gy=float(gy)), d):
                     continue
-                sc = self.demo_score_node(gx + DIRS[d][0], gy + DIRS[d][1]) - (0.4 if d == OPP.get(p.dir) else 0)
+                sc = self.demo_score_node(p, gx + DIRS[d][0], gy + DIRS[d][1]) - (0.4 if d == OPP.get(p.dir) else 0)
                 if sc > bs:
                     pick, bs = d, sc
             ai.move = pick

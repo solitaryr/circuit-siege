@@ -6,8 +6,8 @@ import math
 import random
 
 from .util import Obj, rand, TAU
-from .grid import ANG, CELL, CX, CY, OX, OY, sx, sy
-from .tables import CORE_CD, CYAN, EMINE_COLOR, ITEMS, pal_for, SPECTRE_CYCLE, SPECTRE_SOLID, WHITE
+from .grid import ANG, CELL, OX, OY, sx, sy
+from .tables import CORE_CD, CYAN, EMINE_COLOR, ITEMS, LOOK_C, pal_for, SPECTRE_CYCLE, SPECTRE_SOLID, WHITE
 from .gfx import arc, circle, glow, line, lines, ngon, poly, rect, rot, text
 
 
@@ -15,17 +15,40 @@ class SpritesMixin:
     """Drawing of the drone, intruders, bolts, core, pickups and shield."""
 
     # ---- sprites ----
+    @staticmethod
+    def drone_shape(icon, r=11.0):
+        """Drone body outline (nose pointing right) for icon HEX / DART / DIAMOND / ORB."""
+        k = r / 11
+        if icon == 1:
+            return [(14 * k, 0), (-9 * k, -10 * k), (-4 * k, 0), (-9 * k, 10 * k)]
+        if icon == 2:
+            return [(12 * k, 0), (0, -11 * k), (-12 * k, 0), (0, 11 * k)]
+        if icon == 3:
+            return ngon(20, 10.5 * k)
+        return ngon(6, 11 * k, math.pi / 6)
+
+    def draw_drone_icon(self, icon, color, x, y, r):
+        """Small outline for the HUD (drones left)."""
+        lines(self.cv, LOOK_C[color], rot(self.drone_shape(icon, r), 0, x, y), 1, True)
+
     def draw_player(self, p, x, y, title=False):
         if not title and p.inv > 0 and not self.cfg['reduceFlashing'] and self.fl(12) == 0:
             return                             # blinks while invulnerable (held steady with REDUCE FLASHING)
         cv = self.cv
         a = ANG[p.face]
-        glow(cv, x, y, CYAN, 22, 0.35)
-        hexp = rot(ngon(6, 11, math.pi / 6), a, x, y)
-        poly(cv, CYAN, hexp, 0, 46)
-        lines(cv, CYAN, hexp, 2, True)
-        poly(cv, (232, 255, 255), rot([(15, 0), (7, -4), (7, 4)], a, x, y))
+        icon = getattr(p, 'icon', 0)
+        C = LOOK_C[getattr(p, 'color', 0)]
+        glow(cv, x, y, C, 22, 0.35)
+        body = rot(self.drone_shape(icon), a, x, y)
+        poly(cv, C, body, 0, 46)
+        lines(cv, C, body, 2, True)
+        if icon == 3:
+            lines(cv, C, rot(ngon(16, 6.5), 0, x, y), 1, True, 128)
+        if icon != 1:                          # the dart is all nose
+            poly(cv, (232, 255, 255), rot([(15, 0), (7, -4), (7, 4)], a, x, y))
         circle(cv, WHITE, x, y, 3 + math.sin(self.time * 8) * 0.8)
+        if self.coop and not title:
+            text(cv, f'P{p.id + 1}', x, y - 21, 10, C)
 
     def draw_enemy_at(self, kind, x, y, seed, cycle=1):
         e = Obj(type=kind, gx=(x - OX) / CELL, gy=(y - OY) / CELL, warp=0, seed=seed, hp=1, max_hp=1,
@@ -142,8 +165,10 @@ class SpritesMixin:
         cv = self.cv
         x, y = sx(b.gx) + self._ox, sy(b.gy) + self._oy
         if b.owner == 'p':
-            glow(cv, x, y, CYAN, 12, 0.4)
-            line(cv, (216, 255, 255), (x - b.dx * 12, y - b.dy * 12), (x + b.dx * 4, y + b.dy * 4), 3)
+            C = getattr(b, 'color', CYAN)
+            glow(cv, x, y, C, 12, 0.4)
+            core = tuple(round(v + (255 - v) * 0.6) for v in C)    # the colour mixed toward white
+            line(cv, core, (x - b.dx * 12, y - b.dy * 12), (x + b.dx * 4, y + b.dy * 4), 3)
         elif b.fast:
             glow(cv, x, y, b.color, 12, 0.45)
             line(cv, b.color, (x, y), (x - b.dx * 14, y - b.dy * 14), 3)
@@ -153,26 +178,27 @@ class SpritesMixin:
             circle(cv, b.color, x, y, 3.5)
             circle(cv, b.color, x - b.dx * 6, y - b.dy * 6, 2.5, 0, 90)
 
-    def draw_core(self):
+    def draw_core(self, core):
         cv = self.cv
-        x, y = sx(CX) + self._ox, sy(CY) + self._oy
+        x, y = sx(core.gx) + self._ox, sy(core.gy) + self._oy
+        C = self.core_color(core)
         if self.fx_on('lockout'):
             c = (255, 64, 64)
             rect(cv, c, (x - 10, y - 10, 20, 20), 2)
             line(cv, c, (x - 6, y - 6), (x + 6, y + 6), 2)
             line(cv, c, (x + 6, y - 6), (x - 6, y + 6), 2)
             arc(cv, c, x, y, 15, -math.pi / 2, -math.pi / 2 + self.fx['lockout'] / ITEMS['lockout']['dur'] * TAU)
-        elif self.core.ready:
+        elif core.ready:
             pulse = 1 + math.sin(self.time * 4) * 0.12
-            glow(cv, x, y, CYAN, 26, 0.35)
-            lines(cv, CYAN, rot([(-10 * pulse, -10 * pulse), (10 * pulse, -10 * pulse), (10 * pulse, 10 * pulse), (-10 * pulse, 10 * pulse)], self.time * 1.2, x, y), 2, True)
-            lines(cv, CYAN, rot([(-7, -7), (7, -7), (7, 7), (-7, 7)], -self.time * 1.2, x, y), 1, True, 128)
-            circle(cv, CYAN, x, y, 3.5, 0, 150)
+            glow(cv, x, y, C, 26, 0.35)
+            lines(cv, C, rot([(-10 * pulse, -10 * pulse), (10 * pulse, -10 * pulse), (10 * pulse, 10 * pulse), (-10 * pulse, 10 * pulse)], self.time * 1.2, x, y), 2, True)
+            lines(cv, C, rot([(-7, -7), (7, -7), (7, 7), (-7, 7)], -self.time * 1.2, x, y), 1, True, 128)
+            circle(cv, C, x, y, 3.5, 0, 150)
         else:
-            k = 1 - self.core.cd / CORE_CD
-            rect(cv, (30, 70, 80), (x - 10, y - 10, 20, 20), 2)
+            k = 1 - core.cd / CORE_CD
+            rect(cv, tuple(v * 3 // 10 for v in C), (x - 10, y - 10, 20, 20), 2)
             if k > 0.01:
-                arc(cv, CYAN, x, y, 14, -math.pi / 2, -math.pi / 2 + k * TAU)
+                arc(cv, C, x, y, 14, -math.pi / 2, -math.pi / 2 + k * TAU)
 
     def draw_item(self, kind, x, y, sc=1.0):
         cv = self.cv
@@ -230,6 +256,11 @@ class SpritesMixin:
         elif kind == 'swarm':                  # three intruder dots
             for px, py in ((0, -4.5), (-4.5, 3.5), (4.5, 3.5)):
                 circle(cv, G, x + px * sc, y + py * sc, 2.3 * sc)
+        elif kind == 'misfire':                # two shots colliding
+            lines(cv, G, P([(-8, 0), (-2, 0)]), lw)
+            lines(cv, G, P([(-5, -3), (-2, 0), (-5, 3)]), lw)
+            lines(cv, G, P([(8, 0), (2, 0)]), lw)
+            lines(cv, G, P([(5, -3), (2, 0), (5, 3)]), lw)
         elif kind == 'blackout':               # crossed-out eye
             lines(cv, G, P([(math.cos(i * TAU / 16) * 6, math.sin(i * TAU / 16) * 3.8) for i in range(16)]), lw, True)
             circle(cv, G, x, y, 1.6 * sc)
@@ -266,19 +297,19 @@ class SpritesMixin:
                 continue
             self.draw_item(it.kind, sx(it.gx) + self._ox, sy(it.gy) + math.sin(self.time * 5 + it.gx) * 2 + self._oy)
 
-    def draw_stun(self):
-        if not self.fx_on('stun') or self.state != 'play':
+    def draw_stun(self, p):
+        if not self.pfx_on(p, 'stun') or p.dead or self.state != 'play':
             return
-        x, y = sx(self.player.gx) + self._ox, sy(self.player.gy) + self._oy
+        x, y = sx(p.gx) + self._ox, sy(p.gy) + self._oy
         poly(self.cv, (191, 244, 255), [(x - 14, y - 14), (x + 14, y - 14), (x + 14, y + 14), (x - 14, y + 14)], 0, 46)
         rect(self.cv, (191, 244, 255), (x - 14.5, y - 14.5, 29, 29), 2)
 
-    def draw_shield(self):
-        if not self.fx_on('shield') or self.state != 'play':
+    def draw_shield(self, p):
+        if not self.pfx_on(p, 'shield') or p.dead or self.state != 'play':
             return
-        if self.fx['shield'] < 2 and self.fl(10):
+        if p.fx['shield'] < 2 and self.fl(10):
             return
-        x, y = sx(self.player.gx) + self._ox, sy(self.player.gy) + self._oy
+        x, y = sx(p.gx) + self._ox, sy(p.gy) + self._oy
         C = ITEMS['shield']['c']
         pts = rot(ngon(6, 21), self.time * 1.5, x, y)
         glow(self.cv, x, y, C, 30, 0.25)

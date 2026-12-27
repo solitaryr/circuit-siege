@@ -101,6 +101,7 @@ ITEMS = {
     'blackout': dict(name='BLACKOUT', good=False, color='#ff4040', weight=6, dur=6, tag='DARK 6s',   info='The board goes dark except around your drone.'),
     'stun':    dict(name='STUN',    good=False, color='#ff4040', weight=6,  dur=1,  tag='FROZEN 1s', info='Your drone freezes for 1 second: no moving or shooting.'),
     'barrier': dict(name='BARRIER', good=False, color='#ff4040', weight=6,  dur=3,  tag='FOE SHIELD', info='Intruders get a one-hit shield for 3 seconds.'),
+    'misfire': dict(name='MISFIRE', good=False, color='#ff4040', weight=6,  dur=5,  tag='2P: FF 5s', info='Two players only: friendly fire is on for 5 seconds.'),
 }
 
 
@@ -119,7 +120,7 @@ SHIELD_RAM_CD = 0.4       # while shielded, the same intruder can be rammed agai
 MAX_SCORES = 10           # high score table size
 # Options > GAMEPLAY toggles (saved with the other settings)
 GAMEPLAY_DEFAULTS = dict(difficulty='normal', startDrones=3, mineLayer=True, shotHazards='trigger',
-                         foesTakeBonuses=True, shake=True, reduceFlashing=False, demoMode=True)
+                         foesTakeBonuses=True, friendlyFire=False, ffEffect='kill', shake=True, reduceFlashing=False, demoMode=True)
 # DIFFICULTY scales intruder speed, the delay between their shots, and bolt speed (not points)
 DIFFICULTY = {
     'easy':   dict(speed=0.8, fire=1.4,  bolt=0.85, tag='E'),
@@ -161,3 +162,19 @@ MUSIC_LEVELS = [0, 0.15, 0.26, 0.42]
 
 
 MUSIC_NAMES = ['OFF', 'LOW', 'MED', 'HIGH']
+
+
+# ============================================================
+#  Two players
+# ============================================================
+# Each player's controls ('kb', 'pad1'-'pad4' or 'cpu'), drone icon and colour. The two players
+# never share a device, an icon or a colour. (The browser version adds 'touch' for player 1.)
+LOOK_ICONS = ['HEX', 'DART', 'DIAMOND', 'ORB']
+LOOK_COLORS = [('CYAN', '#5cf2ff'), ('GOLD', '#ffd23d'), ('LIME', '#9dff5c'),
+               ('PINK', '#ff7ad9'), ('ORANGE', '#ff9f40'), ('WHITE', '#eef4ff')]
+LOOK_C = [hexc(c) for _, c in LOOK_COLORS]
+DEVICES = ['kb', 'pad1', 'pad2', 'pad3', 'pad4', 'cpu']
+DEFAULT_SETUP = [dict(dev='kb', icon=0, color=0), dict(dev='cpu', icon=1, color=1)]
+# timed effects that belong to the player who picked them up; the rest affect the whole board
+PLAYER_FX = ('shield', 'rapid', 'twin', 'slug', 'stun')
+RESPAWN_T = 2.2            # seconds before a co-op drone comes back (and the solo death pause)

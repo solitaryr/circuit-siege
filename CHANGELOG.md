@@ -9,6 +9,50 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-27
+
+### Added
+- **Two-player co-op** (both versions). Press **2** on the title screen
+  (gamepad **B**, touch **2P**) to open the **TWO PLAYERS** setup screen.
+  - **Controls:** each player chooses Keyboard, Gamepad 1-4 or Computer (the
+    demo pilot). Only one player can use the keyboard, and each gamepad drives
+    only its own player. In the browser on a touch screen, player 1 can choose
+    Touch; player 2 then uses a gamepad or the computer.
+  - **Looks:** each player chooses a drone icon (Hex, Dart, Diamond, Orb) and a
+    colour. The two always differ. Player 1's choices also apply in solo games.
+  - **Rules:** separate scores, drones, charge, mines and extra drones, with
+    points going to whoever made the hit. There are two cores, one per player,
+    for starting and respawning, and either player can recharge at either.
+    A lost drone respawns after about 2 seconds without stopping the game, and
+    the game ends when both players are out. Intruders target the nearest
+    drone.
+  - **Pickups:** personal effects (Shield, Rapid, Twin, Mines, Data, 1UP,
+    Drain, Slug, Stun) go to whoever took them. Board effects (Freeze, EMP,
+    Frenzy, Lockout on both cores, Swarm, Blackout, Barrier) affect everyone.
+  - **HUD:** a split co-op layout, with P1/P2 labels on the drones and each
+    player's colour on their shots, core and effect timers.
+- **Options → Drone icon** (both versions): solo players pick their drone's
+  shape, Hex by default, with a preview beside the choice. It is player 1's icon
+  in co-op too.
+- **Options → Gameplay → Friendly fire** (off by default) and **Friendly fire
+  effect**: Kill (default) or Stun for 1 second. Shields block friendly hits.
+- **Misfire** hazard (co-op only): friendly fire is on for 5 seconds whatever
+  the setting.
+- **Co-op high score table**, with the team score and both players' initials
+  (CPU for a computer player). Each human enters initials in turn, and
+  Left/Right switches between the solo and co-op tables. Co-op mode tags add
+  **F** when friendly fire was on.
+- A fourth How to play page covers two players.
+- Python tests for co-op and the drone icon option (95 tests in total).
+
+### Changed
+- The browser version reads every connected gamepad, not just the first.
+- The touch top bar has a **2P** button on the title screen.
+
+### Fixed
+- The game over screen's Continue description now shows the Starting drones
+  setting instead of always saying 3.
+
 ## [1.8.0] - 2026-12-27
 
 ### Added
@@ -237,7 +281,8 @@ First public release of the browser version, playable at
 - A three-page how-to-play screen and an options menu.
 - Deployment to GitHub Pages via GitHub Actions.
 
-[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/solitaryr/circuit-siege/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/solitaryr/circuit-siege/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/solitaryr/circuit-siege/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/solitaryr/circuit-siege/compare/v1.6.0...v1.6.1

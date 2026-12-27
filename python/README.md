@@ -46,6 +46,7 @@ are saved when you quit.
 | Drop a mine (after a Mines bonus) | **E** | **RB/LB** (Omni) · **X** (Facing) |
 | Pause | **P** / **Esc** | **Start** |
 | Quit | **Esc** / **Q** on the title · **Q** while paused returns to the title | **Back** while paused returns to the title · Options → **Quit game** |
+| Two-player setup | **2** on the title | **B** on the title |
 | How to play | **H** | **Y** on title / pause |
 | Options | **O** | **Back** (or **X** on title / pause) |
 | Sound effects / music on-off | **M** / **N** | — |
@@ -72,6 +73,19 @@ and most USB pads work. Any other joystick is read with an Xbox-style layout.
 - **Turning pads off:** if a device still causes trouble, start the game with
   `python circuit_siege.py --no-gamepad`.
 
+### Two players
+
+**2** on the title screen (gamepad **B**) opens the **TWO PLAYERS** setup, as in
+the browser version. Each player picks **KEYBOARD**, **GAMEPAD 1-4** (in the
+order printed at startup) or **COMPUTER**, plus a drone icon and colour. Only
+one player can use the keyboard, and each gamepad drives only its own player.
+Any gamepad can still pause and navigate menus. Solo players can choose their
+drone icon in **Options → Drone icon**. The rules (separate scores,
+two cores, respawning, friendly fire, the Misfire hazard and the co-op high
+score table) are described in the [main README](../README.md#two-players-co-op).
+
+![Co-op game](../screenshots/python-coop.png)
+
 ### Demo mode
 
 As in the browser version, leaving the title screen alone for 25 seconds starts
@@ -96,15 +110,16 @@ reach the next junction.
 ## How to play
 
 Everything in the [main README](../README.md#how-to-play) applies, and the
-in-game **How to play** screen (**H**) covers it in three pages: controls,
-intruders, and bonuses and hazards.
+in-game **How to play** screen (**H**) covers it in four pages: controls,
+intruders, bonuses and hazards, and two players.
 
 ![How to play: intruders](../screenshots/python-help.png)
 
 ## Settings and high scores
 
-Your settings (fire mode, music volume, sound, key bindings) and the high score
-table (top 10, with initials) are saved to:
+Your settings (fire mode, music volume, sound, key bindings, gameplay options,
+two-player setup) and the high score tables (top 10 solo and top 10 co-op, with
+initials) are saved to:
 
 | OS | File |
 |---|---|
@@ -116,7 +131,8 @@ Delete that file to reset everything.
 
 ## Differences from the browser version
 
-- **No touch controls.** This is a desktop build.
+- **No touch controls.** This is a desktop build, so there is no TOUCH choice
+  on the two-player setup screen.
 - **Music** is rendered into loops with numpy when the game starts, in a
   background thread, rather than played note by note. It sounds the same: the
   same tune, tempo rising with each wave, and quieter while paused.
@@ -143,9 +159,9 @@ imports modules above it in the list.
 | `pads.py` | gamepad detection, calibration and reading |
 | `sprites.py` | `SpritesMixin`: drawing the drone, intruders, bolts, core, pickups and shield |
 | `screens.py` | `ScreensMixin`: frame composition, HUD, title, banners, pause, game over, menus |
-| `controls.py` | `InputMixin`: keyboard, menus, options, key remapping, gamepad input |
-| `demo.py` | `DemoMixin`: attract mode and its pilot |
-| `game.py` | `Game`: state, rules, waves, intruders, pickups, player, update loop (combines the mixins) |
+| `controls.py` | `InputMixin`: keyboard, menus, options, two-player setup, key remapping, gamepad input |
+| `demo.py` | `DemoMixin`: attract mode and the computer pilot (also flies a COMPUTER player) |
+| `game.py` | `Game`: state, rules, waves, intruders, pickups, players (one or two), cores, friendly fire, update loop (combines the mixins) |
 | `app.py` | window, render-scale choice, fullscreen, main loop |
 
 ## Tests
@@ -168,6 +184,8 @@ settings. They cover:
 - gamepad stuck-input filtering
 - settings validation
 - demo mode
+- two-player co-op: the setup screen, devices, cores, scoring, pickups,
+  friendly fire, respawning and the co-op high score table
 - rendering every screen at two scales
 - audio synthesis
 

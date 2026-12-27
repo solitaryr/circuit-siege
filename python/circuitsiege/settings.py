@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from .tables import DIFFICULTY, GAMEPLAY_DEFAULTS, MAX_SCORES, MUSIC_LEVELS
+from .tables import DEFAULT_SETUP, DEVICES, DIFFICULTY, GAMEPLAY_DEFAULTS, LOOK_COLORS, LOOK_ICONS, MAX_SCORES, MUSIC_LEVELS
 
 
 # ============================================================
@@ -64,17 +64,23 @@ CONFIG_FILE = os.path.join(config_dir(), 'settings.json')
 
 def load_config():
     cfg = dict(fireMode='omni', sound=True, music=2, keys={k: list(v) for k, v in DEFAULT_KEYS.items()}, hi=0,
-               scores=[], initials='AAA', **GAMEPLAY_DEFAULTS)
+               scores=[], coopScores=[], initials='AAA', initials2='AAA', setup=[dict(r) for r in DEFAULT_SETUP],
+               **GAMEPLAY_DEFAULTS)
     try:
         with open(CONFIG_FILE) as f:
             saved = json.load(f)
         for k in ('fireMode', 'sound', 'music', 'hi', *GAMEPLAY_DEFAULTS):
             if k in saved:
                 cfg[k] = saved[k]
-        if isinstance(saved.get('scores'), list):
-            cfg['scores'] = saved['scores']
-        if isinstance(saved.get('initials'), str):
-            cfg['initials'] = saved['initials']
+        for k in ('scores', 'coopScores'):
+            if isinstance(saved.get(k), list):
+                cfg[k] = saved[k]
+        for k in ('initials', 'initials2'):
+            if isinstance(saved.get(k), str):
+                cfg[k] = saved[k]
+        su = saved.get('setup')
+        if isinstance(su, list) and len(su) == 2 and all(_good_setup(r) for r in su):
+            cfg['setup'] = [dict(dev=r['dev'], icon=r['icon'], color=r['color']) for r in su]
         if isinstance(saved.get('keys'), dict):
             for a in DEFAULT_KEYS:
                 v = saved['keys'].get(a)
@@ -95,7 +101,7 @@ def load_config():
         cfg['fireMode'] = 'omni'
     if not isinstance(cfg['music'], int) or not 0 <= cfg['music'] < len(MUSIC_LEVELS):
         cfg['music'] = 2
-    for k in ('foesTakeBonuses', 'mineLayer', 'shake', 'reduceFlashing', 'demoMode'):
+    for k in ('foesTakeBonuses', 'friendlyFire', 'mineLayer', 'shake', 'reduceFlashing', 'demoMode'):
         if not isinstance(cfg[k], bool):
             cfg[k] = GAMEPLAY_DEFAULTS[k]
     if cfg['difficulty'] not in DIFFICULTY:
@@ -104,10 +110,55 @@ def load_config():
         cfg['startDrones'] = 3
     if cfg['shotHazards'] not in ('trigger', 'destroy'):
         cfg['shotHazards'] = 'trigger'
+    if cfg['ffEffect'] not in ('kill', 'stun'):
+        cfg['ffEffect'] = 'kill'
+    fix_setup(cfg['setup'])
     cfg['scores'] = clean_scores(cfg['scores'], cfg.get('hi', 0))
-    if not (isinstance(cfg['initials'], str) and len(cfg['initials']) == 3 and cfg['initials'].isalpha() and cfg['initials'].isupper()):
-        cfg['initials'] = 'AAA'
+    cfg['coopScores'] = clean_coop_scores(cfg['coopScores'])
+    for k in ('initials', 'initials2'):
+        if not (isinstance(cfg[k], str) and len(cfg[k]) == 3 and cfg[k].isalpha() and cfg[k].isupper()):
+            cfg[k] = 'AAA'
     return cfg
+
+
+def _good_setup(r):
+    ok_int = lambda v, n: isinstance(v, int) and not isinstance(v, bool) and 0 <= v < n
+    return (isinstance(r, dict) and r.get('dev') in DEVICES and ok_int(r.get('icon'), len(LOOK_ICONS))
+            and ok_int(r.get('color'), len(LOOK_COLORS)))
+
+
+def fix_setup(su):
+    """Keep the two players apart: different devices, icons and colours."""
+    if su[0]['dev'] == su[1]['dev']:
+        su[1]['dev'] = 'kb' if su[0]['dev'] == 'cpu' else 'cpu'
+    if su[0]['icon'] == su[1]['icon']:
+        su[1]['icon'] = (su[0]['icon'] + 1) % len(LOOK_ICONS)
+    if su[0]['color'] == su[1]['color']:
+        su[1]['color'] = (su[0]['color'] + 1) % len(LOOK_COLORS)
+
+
+def _initials_ok(i):
+    return isinstance(i, str) and len(i) == 3 and all(c.isupper() or c == '-' for c in i)
+
+
+def _score_ok(s_):
+    return isinstance(s_, int) and not isinstance(s_, bool) and 0 < s_ <= 10 ** 9
+
+
+def _wave(w):
+    return w if isinstance(w, int) and not isinstance(w, bool) and 0 <= w < 10000 else 0
+
+
+def clean_coop_scores(rows):
+    """Validate the co-op table: [{'a': 'ABC', 'b': 'CPU', 's': team score, 'w': wave, 'm': mode}], best first."""
+    good = []
+    modes = {d + f + ff for d in 'ENH' for f in ('', '5') for ff in ('', 'F')}
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, dict) and _initials_ok(r.get('a')) and _initials_ok(r.get('b')) and _score_ok(r.get('s')):
+            m = r.get('m', '')
+            good.append({'a': r['a'], 'b': r['b'], 's': r['s'], 'w': _wave(r.get('w', 0)),
+                         'm': m if isinstance(m, str) and m in modes else ''})
+    return sorted(good, key=lambda r: -r['s'])[:MAX_SCORES]
 
 
 def clean_scores(rows, legacy_hi=0):

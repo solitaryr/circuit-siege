@@ -29,7 +29,9 @@ Or serve it locally:
 python3 -m http.server -d html 8000   # then visit http://localhost:8000
 ```
 
-Press **Enter** (or **Start** on a gamepad) on the title screen to start.
+Press **Enter** (or **Start** on a gamepad) on the title screen to start a
+one-player game. Press **2** (gamepad **B**, touch **2P**) to set up a
+[two-player co-op game](#two-players-co-op).
 
 ![Title screen](screenshots/title.png)
 
@@ -65,6 +67,59 @@ cd python
 pip install -r requirements.txt
 python circuit_siege.py
 ```
+
+## Two players (co-op)
+
+Two players can defend the board together, in both versions. Press **2** on the
+title screen (gamepad **B**, or the **2P** button on a touch screen) to open the
+**TWO PLAYERS** setup screen. For each player, choose:
+
+- **Controls:** **KEYBOARD**, **GAMEPAD 1-4**, or **COMPUTER** (the demo pilot
+  flies the drone). Only one player can use the keyboard, and the two players
+  can't share a gamepad. In the browser on a touch screen, player 1 can also
+  choose **TOUCH**. Player 2 then uses a gamepad or the computer, because two
+  people can't share the on-screen controls.
+- **Icon:** HEX, DART, DIAMOND or ORB.
+- **Colour:** cyan, gold, lime, pink, orange or white.
+
+The two players always differ in icon and colour, and in solo games player 1's
+icon and colour are used too. Solo players can also change the icon from
+**Options → Drone icon**. If it matches player 2's icon, player 2 switches to
+another one. **START GAME** begins. It checks that any chosen
+gamepad is connected. Your choices are saved.
+
+![Two-player setup](screenshots/two-players.png)
+
+How co-op works:
+
+- **Separate scores, drones, charge and mines.** Points go to whoever made the
+  hit (shot, mine, EMP or shield ram). Each player earns their own extra drone
+  every 10,000 points and gets their own wave bonus.
+- **Two cores.** Each player starts and respawns at their own core, drawn in
+  their colour, to the left and right of centre. Either player can recharge at
+  either core.
+- **Respawning.** Losing a drone doesn't stop the game. The drone comes back at
+  its core after about 2 seconds while that player has drones left. The game
+  ends when both players are out. **Continue** gives both players fresh drones.
+- **Intruders** hunt and shoot at the nearest drone.
+- **Pickups.** Shield, Rapid, Twin, Mines, Data, 1UP, Drain, Slug and Stun
+  affect only the player who took them (or shot the hazard). Freeze, EMP,
+  Frenzy, Lockout (both cores), Swarm, Blackout and Barrier affect the whole
+  board. Blackout leaves a pool of light around each drone.
+- **Friendly fire** is off by default: shots pass through your partner. Turn it
+  on in **Options → Gameplay → Friendly fire**, and choose its **effect**:
+  **Kill** (the default) destroys the partner's drone; **Stun** freezes it for
+  1 second. A shield blocks friendly hits. The **Misfire** hazard, which only
+  appears in co-op, turns friendly fire on for 5 seconds whatever the setting.
+- **HUD.** Player 1's score, drones, mines and charge are on the left, player
+  2's on the right, with the co-op high score and the wave in the middle. Each
+  drone is labelled **P1** or **P2**, and in the footer each player's own timed
+  effects show their seconds in that player's colour.
+- **High scores.** Co-op games have their own top 10 table. It records the team
+  score with both players' initials (**CPU** for a computer player). Each human
+  enters initials in turn.
+
+![Co-op game](screenshots/coop.png)
 
 ## Controls
 
@@ -126,13 +181,16 @@ laptops never show them, unless you actually touch the screen.
 | **FIRE / STRAFE** buttons (Facing mode) | Fire forward / hold to strafe |
 | **MINE ×n** button | Drop a mine. It appears above the fire controls only while you have mines. |
 | **OK / BACK** buttons (menus, title, game over) | Confirm / go back. OK also resumes from pause. |
-| Top bar | **II** pause · **?** how to play · **⚙** options · **⛶** fullscreen |
+| Top bar | **II** pause · **?** how to play · **⚙** options · **2P** two players (title screen only) · **⛶** fullscreen |
 
 Tap the game screen to start from the title, or to resume from pause. In
 portrait the game sits at the top with the controls underneath. In landscape
 the controls sit on either side of the board, which is the better way to
 play. The on-screen hints switch to touch wording when you use the touch
 controls.
+
+In a co-op game on a touch screen, player 1 plays by touch and player 2 uses a
+gamepad or the computer. The screenshots below show such a game.
 
 | Landscape | Portrait |
 |---|---|
@@ -141,7 +199,9 @@ controls.
 ### Fire modes
 
 Pick one in the **Options** menu (press **O**). The Options menu also sets the
-music volume (Off / Low / Med / High) and turns sound effects on or off.
+music volume (Off / Low / Med / High), turns sound effects on or off, and picks
+your **drone icon** (Hex by default, or Dart, Diamond or Orb), shown beside the
+choice. The icon is also player 1's in co-op.
 
 - **Omni (I J K L):** fire in any of the four directions while moving
   however you like, twin-stick style. Your drone turns to face its shots.
@@ -196,12 +256,15 @@ saved with your other settings, and **Reset to defaults** restores all of them.
 | **Mine Layer** | On · Off | Whether a Mine Layer warps in each wave from wave 2. |
 | **Shot hazards** | Trigger · Destroy +25 | Trigger: shooting a hazard sets it off. Destroy: shooting one removes it safely for 25 points (the original rule). |
 | **Foes take bonuses** | On · Off | Whether intruders and their bolts destroy bonuses they touch. |
+| **Friendly fire** | Off · On | Two players: whether your shots hit your partner. |
+| **Friendly fire effect** | Kill · Stun | What a friendly hit does: destroy the drone, or freeze it for 1 second. A shield blocks either. |
 | **Screen shake** | On · Off | The board shaking on explosions and hits. |
 | **Reduce flashing** | Off · On | Holds blinking, flicker and jitter steady, for light-sensitive players. The invulnerable drone stays visible instead of blinking (translucent in the browser, solid in Python), and warnings stay lit. |
 | **Demo mode** | On · Off | Whether the game plays itself after 25 seconds on the title screen. |
 
 High scores record the mode they were set in: **E**, **N** or **H** for the
 difficulty, with **5** added for five starting drones (for example **H5**).
+Co-op scores add **F** if friendly fire was on (for example **NF**).
 
 ![Gameplay options](screenshots/gameplay-options.png)
 
@@ -222,9 +285,9 @@ on your first key press.
 
 ## How to play
 
-Press **H** in-game for this reference at any time. It has three pages:
-controls, intruders, and bonuses and hazards. Use **Left / Right** to turn the
-page.
+Press **H** in-game for this reference at any time. It has four pages:
+controls, intruders, bonuses and hazards, and two players. Use **Left / Right**
+to turn the page.
 
 ![How to play: controls](screenshots/help.png)
 
@@ -354,17 +417,20 @@ Foes take bonuses**; enemy bolts then pass over them too.
 | **Drain** (battery) | Halves your charge. |
 | **Slug** (hourglass) | Your drone moves at half speed for 6 seconds. |
 | **Frenzy** (chevrons) | Intruders move 50% faster and fire faster for 6 seconds. |
-| **Lockout** (padlock) | The recharge core shuts down for 12 seconds (shown with a red X). |
+| **Lockout** (padlock) | The recharge core shuts down for 12 seconds (shown with a red X). In co-op, both cores do. |
 | **Swarm** (three dots) | Two extra Glitches warp in at the edges, at the current cycle. They aren't part of the wave's count, but must be destroyed before the wave can end. |
 | **Blackout** (crossed-out eye) | For 6 seconds the board goes dark except for a pool of light around your drone. |
 | **Stun** (snowflake) | Your drone **freezes for 1 second**: it can't move or shoot. |
 | **Barrier** (shield emblem) | Every intruder on the board gets a **one-hit shield for 3 seconds**. The first hit only breaks it (mines and EMP too), so each one needs an extra shot. Intruders arriving afterwards aren't shielded. |
+| **Misfire** (colliding arrows) | Co-op only: **friendly fire is on for 5 seconds**, whatever the Friendly fire setting. |
 
 Timed effects end when you lose a drone. While any are active, the bottom-right
 of the footer shows them with their remaining seconds, in place of the control
 hints.
 
 ![How to play: bonuses and hazards](screenshots/help-pickups.png)
+
+![How to play: two players](screenshots/help-coop.png)
 
 ### High scores
 
@@ -384,10 +450,16 @@ wave reached.
   ends.
 - **Records:** demo games never enter the table. A high score from before the
   table existed is kept as the first entry, with initials "---".
-- **Storage:** the browser version keeps the table in local storage, and the
-  Python version in its settings file. The two tables are separate.
+- **Co-op table:** two-player games have their own top 10, with the team score
+  and both players' initials (**CPU** for a computer player). Each human enters
+  initials in turn. On the high score screen, **Left/Right** switches between
+  the **SOLO** and **CO-OP** tables.
+- **Storage:** the browser version keeps the tables in local storage, and the
+  Python version in its settings file. The two versions' tables are separate.
 
 ![Entering initials](screenshots/initials.png) ![High score table](screenshots/highscores.png)
+
+![Co-op high score table](screenshots/highscores-coop.png)
 
 ### Charge and the core
 
@@ -398,6 +470,8 @@ wave reached.
   ring filling around it.
 - Running dry mid-wave is the main danger, so plan your trips back to the
   centre.
+- In co-op there are **two cores**, left and right of centre. Each recharges
+  separately, and either player can use either one.
 
 ### Scoring
 

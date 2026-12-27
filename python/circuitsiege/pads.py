@@ -52,7 +52,7 @@ class Pads:
                 if sdl_controller and sdl_controller.is_controller(i):
                     c = sdl_controller.Controller(i)
                     name = c.name if hasattr(c, 'name') else 'controller'
-                    self.devices.append(Obj(kind='ctl', dev=c, name=name, rest=None))
+                    self.devices.append(Obj(kind='ctl', dev=c, name=name, rest=None, prev=None, stuck=set()))
                     print(f'Circuit Siege: using game controller "{name}"')
                     continue
                 j = pygame.joystick.Joystick(i)
@@ -61,16 +61,16 @@ class Pads:
                 if any(w in name.lower() for w in NOT_A_PAD) or j.get_numbuttons() < 4:
                     print(f'Circuit Siege: ignoring input device "{name}" (not a gamepad)')
                     continue
-                self.devices.append(Obj(kind='joy', dev=j, name=name, rest=None))
+                self.devices.append(Obj(kind='joy', dev=j, name=name, rest=None, prev=None, stuck=set()))
                 print(f'Circuit Siege: using joystick "{name}" with an Xbox-style layout')
             except Exception:
                 pass
 
-    def state(self):
-        """Returns (buttons dict, (lx, ly), (rx, ry)) for the first device, or None."""
-        if not self.devices:
+    def state(self, i=0):
+        """Returns (buttons dict, (lx, ly), (rx, ry)) for device i (GAMEPAD i+1), or None."""
+        if i >= len(self.devices):
             return None
-        p = self.devices[0]
+        p = self.devices[i]
         d = p.dev
         try:
             if p.kind == 'ctl':

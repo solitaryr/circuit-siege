@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-aYWnh8HIb6/ZFFJ1LFkA59OtDkXNLycDvf8B00Igs+w='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4Im7k60KzDb9uEYfu0/E+K6rtOUHy+gUgALZLFqNRqo='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -74,6 +74,7 @@
     <button data-k="KeyP" aria-label="Pause">II</button>
     <button data-k="KeyH" aria-label="How to play">?</button>
     <button data-k="KeyO" aria-label="Options">&#9881;</button>
+    <button id="b2p" data-k="Digit2" aria-label="Two players">2P</button>
     <button id="bfs" aria-label="Fullscreen">&#9974;</button>
   </div>
   <div id="lstick" class="stick"><div class="knob"></div><div class="lbl">MOVE</div></div>
@@ -262,7 +263,7 @@ const cloneKeys = k => JSON.parse(JSON.stringify(k));
 // Options > GAMEPLAY toggles (all saved with the other settings)
 const GAMEPLAY_DEFAULTS = {
   difficulty: 'normal', startDrones: 3, mineLayer: true, shotHazards: 'trigger',
-  foesTakeBonuses: true, shake: true, reduceFlashing: false, demoMode: true,
+  foesTakeBonuses: true, friendlyFire: false, ffEffect: 'kill', shake: true, reduceFlashing: false, demoMode: true,
 };
 // DIFFICULTY scales intruder speed, the delay between their shots, and bolt speed (not points)
 const DIFFICULTY = {
@@ -270,7 +271,23 @@ const DIFFICULTY = {
   normal: { speed: 1.0, fire: 1.0,  bolt: 1.0,  tag: 'N' },
   hard:   { speed: 1.2, fire: 0.75, bolt: 1.15, tag: 'H' },
 };
-const settings = { fireMode: 'omni', sound: true, music: 2, keys: cloneKeys(DEFAULT_KEYS), ...GAMEPLAY_DEFAULTS };   // music: index into MUSIC_LEVELS
+// Two-player setup: each player's controls ('kb', 'pad1'-'pad4', 'cpu' or 'touch'), drone icon and color.
+// The two players never share a device, an icon or a color; only player 1 can play by touch.
+const LOOK_ICONS = ['HEX', 'DART', 'DIAMOND', 'ORB'];
+const LOOK_COLORS = [
+  { name: 'CYAN', c: '#5cf2ff' }, { name: 'GOLD', c: '#ffd23d' }, { name: 'LIME', c: '#9dff5c' },
+  { name: 'PINK', c: '#ff7ad9' }, { name: 'ORANGE', c: '#ff9f40' }, { name: 'WHITE', c: '#eef4ff' },
+];
+const DEVICES = ['kb', 'pad1', 'pad2', 'pad3', 'pad4', 'cpu', 'touch'];
+const DEFAULT_SETUP = [{ dev: 'kb', icon: 0, color: 0 }, { dev: 'cpu', icon: 1, color: 1 }];
+const settings = { fireMode: 'omni', sound: true, music: 2, keys: cloneKeys(DEFAULT_KEYS), ...GAMEPLAY_DEFAULTS, setup: cloneKeys(DEFAULT_SETUP) };   // music: index into MUSIC_LEVELS
+// keep the two players apart: different devices (only P1 may use touch), icons and colors
+function fixSetup(su) {
+  if (su[0].dev === su[1].dev) su[1].dev = su[0].dev === 'cpu' ? 'kb' : 'cpu';
+  if (su[1].dev === 'touch') su[1].dev = su[0].dev === 'cpu' ? 'kb' : 'cpu';
+  if (su[0].icon === su[1].icon) su[1].icon = (su[0].icon + 1) % LOOK_ICONS.length;
+  if (su[0].color === su[1].color) su[1].color = (su[0].color + 1) % LOOK_COLORS.length;
+}
 // Load saved settings defensively: only known fields are copied, each one is type- and
 // range-checked, and anything malformed falls back to the default (never Object.assign
 // untrusted JSON, which could also smuggle in keys like "__proto__").
@@ -281,7 +298,13 @@ const settings = { fireMode: 'omni', sound: true, music: 2, keys: cloneKeys(DEFA
   if (saved.fireMode === 'omni' || saved.fireMode === 'facing') settings.fireMode = saved.fireMode;
   if (typeof saved.sound === 'boolean') settings.sound = saved.sound;
   if (Number.isInteger(saved.music) && saved.music >= 0 && saved.music <= 3) settings.music = saved.music;   // index into MUSIC_LEVELS
-  for (const k of ['foesTakeBonuses', 'mineLayer', 'shake', 'reduceFlashing', 'demoMode']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+  for (const k of ['foesTakeBonuses', 'friendlyFire', 'mineLayer', 'shake', 'reduceFlashing', 'demoMode']) if (typeof saved[k] === 'boolean') settings[k] = saved[k];
+  if (saved.ffEffect === 'kill' || saved.ffEffect === 'stun') settings.ffEffect = saved.ffEffect;
+  if (Array.isArray(saved.setup) && saved.setup.length === 2) {
+    const ok = r => r && typeof r === 'object' && DEVICES.includes(r.dev) &&
+      Number.isInteger(r.icon) && r.icon >= 0 && r.icon < LOOK_ICONS.length && Number.isInteger(r.color) && r.color >= 0 && r.color < LOOK_COLORS.length;
+    if (saved.setup.every(ok)) { settings.setup = saved.setup.map(r => ({ dev: r.dev, icon: r.icon, color: r.color })); fixSetup(settings.setup); }
+  }
   if (Object.prototype.hasOwnProperty.call(DIFFICULTY, saved.difficulty)) settings.difficulty = saved.difficulty;
   if (saved.startDrones === 3 || saved.startDrones === 5) settings.startDrones = saved.startDrones;
   if (saved.shotHazards === 'trigger' || saved.shotHazards === 'destroy') settings.shotHazards = saved.shotHazards;
@@ -526,8 +549,8 @@ const dropKey = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i
 
 let lastMusic = 2;            // volume to restore when N un-mutes music
 let helpPage = 0;
-const HELP_PAGES = 3;
-let menu = null;               // null | 'help' | 'options' | 'keys'
+const HELP_PAGES = 4;
+let menu = null;               // null | 'help' | 'options' | 'gameplay' | 'keys' | 'scores' | 'setup'
 let optIdx = 0;
 let keyRow = 0, keyCol = 0, capturing = false, keyMsg = null;
 const KEY_ROWS = ACTIONS.length + 2;   // actions + RESET + BACK
@@ -545,6 +568,16 @@ const OPTIONS = [
     value: () => 'CONFIGURE >',
     desc: () => 'Assign keys for movement and firing directions.',
     toggle: dir => { if (dir >= 0) { menu = 'keys'; keyRow = 0; keyCol = 0; capturing = false; keyMsg = null; } },
+  },
+  {
+    label: 'DRONE ICON',
+    value: () => `< ${LOOK_ICONS[settings.setup[0].icon]} >`,
+    desc: () => 'Your drone\'s shape (also player 1\'s in co-op).',
+    toggle: dir => {
+      const su = settings.setup, n = LOOK_ICONS.length;
+      su[0].icon = (su[0].icon + (dir < 0 ? n - 1 : 1)) % n;
+      if (su[1].icon === su[0].icon) cycleLook(1, 'icon', n, dir);   // player 2 steps aside
+    },
   },
   {
     label: 'MUSIC',
@@ -570,8 +603,8 @@ const OPTIONS = [
   {
     label: 'HIGH SCORES',
     value: () => 'VIEW >',
-    desc: () => 'The top 10 scores with initials.',
-    toggle: dir => { if (dir === 0) { menu = 'scores'; menuT = 0; scoreHighlight = -1; } },
+    desc: () => 'The top 10 solo and co-op scores with initials.',
+    toggle: dir => { if (dir === 0) { menu = 'scores'; menuT = 0; scoreHighlight = -1; scoresView = 'solo'; } },
   },
   {
     label: 'QUIT TO TITLE',
@@ -618,6 +651,18 @@ const GAMEPLAY = [
     toggle: () => { settings.foesTakeBonuses = !settings.foesTakeBonuses; },
   },
   {
+    label: 'FRIENDLY FIRE',
+    value: () => onOff(settings.friendlyFire),
+    desc: () => settings.friendlyFire ? 'Two players: your shots hit your partner.' : 'Two players: shots pass through your partner.',
+    toggle: () => { settings.friendlyFire = !settings.friendlyFire; },
+  },
+  {
+    label: 'FRIENDLY FIRE EFFECT',
+    value: () => settings.ffEffect === 'kill' ? '< KILL >' : '< STUN >',
+    desc: () => settings.ffEffect === 'kill' ? 'A friendly hit destroys the drone (shields block it).' : 'A friendly hit freezes the drone for 1 second.',
+    toggle: () => { settings.ffEffect = settings.ffEffect === 'kill' ? 'stun' : 'kill'; },
+  },
+  {
     label: 'SCREEN SHAKE',
     value: () => onOff(settings.shake),
     desc: () => 'The board shakes on explosions and hits.',
@@ -638,6 +683,69 @@ const GAMEPLAY = [
   { label: 'RESET TO DEFAULTS', value: () => '', desc: () => 'Restore every gameplay setting above.', toggle: d => { if (d === 0) Object.assign(settings, GAMEPLAY_DEFAULTS); } },
   { label: 'BACK', value: () => '', desc: () => '', toggle: () => { menu = 'options'; } },
 ];
+
+// ---------- Two-player setup screen ----------
+let setupIdx = 0, setupMsg = null;
+const devName = d => d === 'kb' ? 'KEYBOARD' : d === 'cpu' ? 'COMPUTER' : d === 'touch' ? 'TOUCH' : d === 'solo' ? 'ANY' : 'GAMEPAD ' + d.slice(3);
+const padLive = d => /^pad[1-4]$/.test(d) && !!(pads[+d[3] - 1] && pads[+d[3] - 1].live);
+const lookColor = look => LOOK_COLORS[look ? look.color : 0].c;
+function devDesc(i) {
+  const d = settings.setup[i].dev;
+  if (d === 'kb') return settings.fireMode === 'omni' ? `Keyboard: ${groupName(MOVE_IDS)} move, ${groupName(FIRE_IDS)} fire, ${actName('mine')} mine.`
+                                                     : `Keyboard: ${groupName(MOVE_IDS)} move, ${actName('fire')} fire, ${actName('mine')} mine.`;
+  if (d === 'cpu') return 'The computer flies this drone.';
+  if (d === 'touch') return 'On-screen sticks and buttons.';
+  return padLive(d) ? `${devName(d)} is connected.` : `${devName(d)} is not connected: plug it in and press a button.`;
+}
+// step player i's device, skipping the other player's device (and TOUCH for player 2 or without a touch screen)
+function cycleDev(i, dir) {
+  const su = settings.setup[i], other = settings.setup[1 - i].dev;
+  let k = DEVICES.indexOf(su.dev);
+  for (let n = 0; n < DEVICES.length; n++) {
+    k = (k + (dir < 0 ? DEVICES.length - 1 : 1)) % DEVICES.length;
+    const d = DEVICES[k];
+    if (d !== other && (d !== 'touch' || (i === 0 && touch.enabled))) { su.dev = d; break; }
+  }
+  setupMsg = null;
+}
+function cycleLook(i, field, n, dir) {
+  const su = settings.setup[i], other = settings.setup[1 - i][field];
+  do su[field] = (su[field] + (dir < 0 ? n - 1 : 1)) % n; while (su[field] === other);
+}
+function setupProblem() {
+  for (const [i, su] of settings.setup.entries()) {
+    if (su.dev.startsWith('pad') && !padLive(su.dev)) return `P${i + 1}: ${devName(su.dev)} is not connected.`;
+    if (su.dev === 'touch' && !touch.enabled) return 'P1: TOUCH needs a touch screen.';
+  }
+  return null;
+}
+const SETUP = [];
+for (const i of [0, 1]) {
+  SETUP.push(
+    { label: `P${i + 1} CONTROLS`, value: () => `< ${devName(settings.setup[i].dev)} >`, desc: () => devDesc(i), toggle: d => cycleDev(i, d) },
+    { label: `P${i + 1} ICON`, value: () => `< ${LOOK_ICONS[settings.setup[i].icon]} >`, desc: () => 'Drone shape (the two players always differ).',
+      toggle: d => cycleLook(i, 'icon', LOOK_ICONS.length, d) },
+    { label: `P${i + 1} COLOR`, value: () => `< ${LOOK_COLORS[settings.setup[i].color].name} >`, desc: () => 'Drone, shot, core and score color.',
+      toggle: d => cycleLook(i, 'color', LOOK_COLORS.length, d) });
+}
+SETUP.push(
+  { label: 'START GAME', value: () => 'ENTER >',
+    desc: () => setupMsg || 'Co-op: own scores and drones; play on while either has drones.',
+    toggle: d => { if (d === 0) startCoop(); } },
+  { label: 'BACK', value: () => '', desc: () => '', toggle: () => { menu = null; } });
+function openSetup() {
+  const su = settings.setup;
+  if (su[0].dev === 'touch' && !touch.enabled) su[0].dev = su[1].dev === 'kb' ? 'cpu' : 'kb';
+  if (touch.enabled && touch.lastUsed && su[0].dev === 'kb') su[0].dev = 'touch';   // tablets: player 1 plays by touch
+  fixSetup(su);
+  menu = 'setup'; setupIdx = 0; setupMsg = null;
+}
+function startCoop() {
+  setupMsg = setupProblem();
+  if (setupMsg) { sfx.empty(); return; }
+  menu = null;
+  newGame(true);
+}
 
 function openMenu(m) {
   menu = m; optIdx = 0; helpPage = 0;
@@ -682,8 +790,11 @@ function keysMenuKey(code, d) {
 function menuKey(code, d) {
   if (menu === 'keys') { keysMenuKey(code, d); return; }
   if (menu === 'gameplay' && code === 'Escape') { menu = 'options'; return; }
-  if (menu === 'scores') {                     // any key except a direction closes the table
-    if (!d) { menu = null; scoreHighlight = -1; menuT = 0; }
+  if (menu === 'setup' && code === 'Escape') { menu = null; return; }
+  if (menu === 'scores') {                     // LEFT/RIGHT switch solo/co-op; any other non-direction key closes
+    if (d === 'left' || d === 'right') {
+      scoresView = scoresView === 'solo' ? 'coop' : 'solo'; scoreHighlight = -1; menuT = 0; sfx.cancel();
+    } else if (!d) { menu = null; scoreHighlight = -1; menuT = 0; }
     return;
   }
   if (code === 'Escape' || (menu === 'help' && (code === 'KeyH' || code === 'Enter')) || (menu === 'options' && code === 'KeyO')) {
@@ -693,14 +804,16 @@ function menuKey(code, d) {
     if (d === 'left' || d === 'right') { helpPage = (helpPage + (d === 'right' ? 1 : HELP_PAGES - 1)) % HELP_PAGES; sfx.cancel(); }
     return;
   }
-  if (menu !== 'options' && menu !== 'gameplay') return;
-  const gp = menu === 'gameplay', list = gp ? GAMEPLAY : OPTIONS;
+  const lists = { options: OPTIONS, gameplay: GAMEPLAY, setup: SETUP };
+  const list = lists[menu];
+  if (!list) return;
+  const idx = { options: optIdx, gameplay: gpIdx, setup: setupIdx }[menu];
   if (d === 'up' || d === 'down') {
-    const step = d === 'up' ? list.length - 1 : 1;
-    if (gp) gpIdx = (gpIdx + step) % list.length; else optIdx = (optIdx + step) % list.length;
+    const n = (idx + (d === 'up' ? list.length - 1 : 1)) % list.length;
+    if (menu === 'gameplay') gpIdx = n; else if (menu === 'setup') setupIdx = n; else optIdx = n;
   } else if (d === 'left' || d === 'right' || code === 'Enter' || code === 'Space') {
-    const o = list[gp ? gpIdx : optIdx];
-    if (['BACK', 'QUIT TO TITLE', 'HIGH SCORES', 'RESET TO DEFAULTS'].includes(o.label) && (d === 'left' || d === 'right')) return;
+    const o = list[idx];
+    if (['BACK', 'QUIT TO TITLE', 'HIGH SCORES', 'RESET TO DEFAULTS', 'START GAME'].includes(o.label) && (d === 'left' || d === 'right')) return;
     o.toggle(d === 'left' ? -1 : d === 'right' ? 1 : 0);
     saveSettings();
     sfx.cancel();
@@ -718,7 +831,6 @@ const GO_CHOICES = ['CONTINUE', 'RESTART', 'TITLE SCREEN'];
 // title. Demo games never touch the high score or settings, and sound effects are muted.
 const DEMO_IDLE = 25, DEMO_LENGTH = 60;
 let demo = false, demoT = 0, titleIdle = 0;
-const ai = { move: null, fire: null };
 const DEMO_BONUS_PULL = 12;   // how strongly the pilot is drawn to bonuses (danger weighs about -10)
 const DEMO_BONUS_STEER = 4;   // ...plus this much per lane-cell of distance to the nearest bonus
 
@@ -726,15 +838,17 @@ function startDemo() {
   newGame();
   demo = true;
   demoT = DEMO_LENGTH;
+  players[0].dev = 'cpu';                          // the computer pilot flies the drone
   startWave(2 + Math.floor(Math.random() * 4));   // waves 2-5: several intruder types on show
-  ai.move = ai.fire = null;
 }
 function endDemo(showScores = false) {
   demo = false;
-  toTitle();
-  score = 0; wave = 1; lives = 3;           // don't leave the demo's numbers in the title HUD
+  toTitle();                                // also resets the title HUD numbers
+  wave = 1;
   titleIdle = 0;
-  if (showScores && scores.length) { menu = 'scores'; menuT = 8; scoreHighlight = -1; }   // attract loop: show the table
+  if (showScores && (scores.length || coopScores.length)) {          // attract loop: show the table
+    menu = 'scores'; menuT = 8; scoreHighlight = -1; scoresView = scores.length ? 'solo' : 'coop';
+  }
 }
 // any real input: leave the demo (and swallow the input), or restart the title idle timer
 function userActivity() {
@@ -749,8 +863,8 @@ function laneTo(p, q) {
   if (isInt(p.gx) && Math.abs(q.gx - p.gx) < 0.15 && Math.abs(q.gy - p.gy) > 0.05) return q.gy > p.gy ? 'down' : 'up';
   return null;
 }
-// how attractive a junction is for the pilot: danger is bad, firing lines and bonuses are good
-function demoScoreNode(gx, gy) {
+// how attractive a junction is for the pilot p: danger is bad, firing lines and bonuses are good
+function demoScoreNode(p, gx, gy) {
   let s = 0;
   for (const e of enemies) {
     const d = Math.hypot(e.gx - gx, e.gy - gy);
@@ -775,14 +889,21 @@ function demoScoreNode(gx, gy) {
   for (const m of emines) {
     if (Math.hypot(m.gx - gx, m.gy - gy) < 0.5) s -= 12;
   }
-  if (player.ammo < 10 && core.ready && !fxOn('lockout')) s += 8 / (1 + Math.hypot(CX - gx, CY - gy));
-  return s - 0.15 * (Math.abs(gx - CX) + Math.abs(gy - CY)) + Math.random() * 0.6;
+  if (p.ammo < 10 && !fxOn('lockout')) {
+    for (const c of cores) if (c.ready) s += 8 / (1 + Math.hypot(c.gx - gx, c.gy - gy));
+  }
+  for (const q of players) {                 // two players: keep some room from the partner
+    if (q !== p && !q.dead && Math.hypot(q.gx - gx, q.gy - gy) < 1.5) s -= ffOn() ? 6 : 3;
+  }
+  const home = coreFor(p);                   // drift back toward its own core
+  return s - 0.15 * (Math.abs(gx - home.gx) + Math.abs(gy - home.gy)) + Math.random() * 0.6;
 }
-function demoPilot() {
-  const p = player;
-  // fire: nearest intruder on my lane, an incoming bolt, or a hazard
+// the computer pilot: used by the demo and by a COMPUTER player in a two-player game
+function demoPilot(p) {
+  // fire: nearest intruder on my lane, an incoming bolt, or a hazard (never through a partner with friendly fire on)
   let best = null, bd = 1e9;
-  const consider = (q, d) => { const dd = dist(p, q); if (d && dd < bd) { bd = dd; best = d; } };
+  const partnerInWay = (d, dd) => ffOn() && players.some(q => q !== p && !q.dead && laneTo(p, q) === d && dist(p, q) < dd);
+  const consider = (q, d) => { const dd = dist(p, q); if (d && dd < bd && !partnerInWay(d, dd)) { bd = dd; best = d; } };
   for (const e of enemies) if (e.warp <= 0 && !e.phased) consider(e, laneTo(p, e));
   for (const b of bullets) {
     if (b.owner !== 'e') continue;
@@ -791,39 +912,39 @@ function demoPilot() {
   }
   for (const it of items) if (!ITEMS[it.kind].good) consider(it, laneTo(p, it));   // like a player, it shoots hazards (and lives with the effect)
   for (const m of emines) consider(m, laneTo(p, m));
-  ai.fire = best;
-  if (mineStock > 0 && atNode(p) && enemies.some(e => e.warp <= 0 && !e.phased && dist(p, e) < 2.2)) dropMine();
+  p.ai.fire = best;
+  if (p.mineStock > 0 && atNode(p) && enemies.some(e => e.warp <= 0 && !e.phased && dist(p, e) < 2.2)) dropMine(p);
   // move: pick the best neighbouring junction; between junctions, back off from head-on threats
   if (atNode(p) || !p.dir) {
     const gx = Math.round(p.gx), gy = Math.round(p.gy);
-    let pick = null, bs = demoScoreNode(gx, gy) + 0.3;
+    let pick = null, bs = demoScoreNode(p, gx, gy) + 0.3;
     for (const d of DIR_LIST) {
       if (!canGo({ gx, gy }, d)) continue;
-      const sc = demoScoreNode(gx + DIRS[d][0], gy + DIRS[d][1]) - (d === OPP[p.dir] ? 0.4 : 0);
+      const sc = demoScoreNode(p, gx + DIRS[d][0], gy + DIRS[d][1]) - (d === OPP[p.dir] ? 0.4 : 0);
       if (sc > bs) { bs = sc; pick = d; }
     }
-    ai.move = pick;
+    p.ai.move = pick;
   } else {
     const [dx, dy] = DIRS[p.dir];
     const bolt = bullets.some(b => b.owner === 'e' && laneTo(p, b) === p.dir && b.dx === -dx && b.dy === -dy && dist(p, b) < 2.2);
     const foe = enemies.some(e => e.warp <= 0 && !e.phased && laneTo(p, e) === p.dir && dist(p, e) < 1.3);
-    ai.move = bolt || foe ? OPP[p.dir] : p.dir;
+    p.ai.move = bolt || foe ? OPP[p.dir] : p.dir;
   }
 }
 
 function toTitle() {
   state = 'title'; paused = false; menu = null;
-  mines = []; mineStock = 0; emines = [];
+  mines = []; emines = [];
   cycle = 1; boardFade = null;
   enemies = []; bullets = []; particles = []; floaters = []; items = []; fx = {}; rings = []; banner = null;
-  resetPlayer();
+  coop = false; setupCores(); players = [makePlayer(0)];
   clearInput();
 }
 
 function gameOverKey(code, d, repeat) {
   if (d === 'up' || d === 'down') { goIdx = (goIdx + (d === 'down' ? 1 : GO_CHOICES.length - 1)) % GO_CHOICES.length; sfx.cancel(); return true; }
   if (repeat || time < goReadyAt) return code === 'Enter' || code === 'Space' || code === 'Escape';
-  if (code === 'Enter' || code === 'Space') { [continueGame, newGame, toTitle][goIdx](); return true; }
+  if (code === 'Enter' || code === 'Space') { [continueGame, () => newGame(coop), toTitle][goIdx](); return true; }
   if (code === 'Escape') { toTitle(); return true; }
   return false;
 }
@@ -840,10 +961,11 @@ function handleKeyDown(code, repeat = false) {
     if (FIRE_ACT[act]) { pushKey(fireDirs, FIRE_ACT[act]); fireTap = FIRE_ACT[act]; fireTapT = TAP_MEMORY; }
     if (act === 'fire') { fireHeld = true; fireTap = 'face'; fireTapT = TAP_MEMORY; }
     if (act === 'strafe') shiftHeld = true;
-    if (act === 'mine' && !repeat) dropMine();
+    if (act === 'mine' && !repeat) dropMine(kbPlayer());
   }
   if (repeat) return;
   if (code === 'Enter' && state === 'title') newGame();
+  if (code === 'Digit2' && state === 'title') { openSetup(); return; }
   if (code === 'KeyH') openMenu('help');
   if (code === 'KeyO') openMenu('options');
   if (code === 'KeyQ' && paused && !demo) { toTitle(); return; }   // quit to the title from the pause screen
@@ -882,7 +1004,10 @@ addEventListener('blur', () => {
 //  Facing mode .......... A, RB or RT fire forward; LB or LT strafe
 //  START ................ start / pause / resume      BACK (SELECT/SHARE) ... options
 //  Menus ................ A confirm, B back; on title or pause screen Y = how to play, X = options
-const pad = { connected: false, lastUsed: false, move: null, fire: null, fireBtn: false, strafe: false, prev: {}, navDir: null, navT: 0 };
+//  Two players ......... each pad drives the player it is assigned to on the setup screen;
+//                        any pad can pause, open menus and navigate them
+const pad = { connected: false, lastUsed: false, count: 0, navDir: null, navT: 0 };
+const pads = [];                // per gamepad index: { live, prev, move, fire, fireBtn, strafe }
 let toast = null;               // { text, until } short message under the HUD
 const PAD_DEAD = 0.5;
 const NAV_CODE = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
@@ -893,55 +1018,67 @@ function stickDir(x, y) {
 }
 
 addEventListener('gamepadconnected', e => {
-  toast = { text: 'CONTROLLER CONNECTED', until: time + 2.5 };
+  toast = { text: `CONTROLLER ${e.gamepad.index + 1} CONNECTED`, until: time + 2.5 };
 });
-addEventListener('gamepaddisconnected', () => {
-  toast = { text: 'CONTROLLER DISCONNECTED', until: time + 2.5 };
+addEventListener('gamepaddisconnected', e => {
+  toast = { text: `CONTROLLER ${e.gamepad.index + 1} DISCONNECTED`, until: time + 2.5 };
   if (state === 'play' && !menu) paused = true;
 });
 
+// which player a gamepad drives in the current game (null: none)
+const padPlayer = i => coop ? players.find(p => p.dev === 'pad' + (i + 1)) || null : players[0];
+
 function pollGamepad(dt) {
   const list = navigator.getGamepads ? navigator.getGamepads() : [];
-  let gp = null;
-  for (const g of list) if (g && g.connected) { gp = g; break; }
-  pad.move = pad.fire = null; pad.fireBtn = pad.strafe = false;
-  if (!gp) { pad.connected = false; pad.prev = {}; return; }
-  pad.connected = true;
-
-  const btn = i => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); };
-  const ax = i => gp.axes[i] || 0;
-  const now = {
-    a: btn(0), b: btn(1), x: btn(2), y: btn(3), lb: btn(4), rb: btn(5), lt: btn(6), rt: btn(7),
-    back: btn(8), start: btn(9), up: btn(12), down: btn(13), left: btn(14), right: btn(15),
-  };
-  const prev = pad.prev;
-  const pressed = k => now[k] && !prev[k];   // rising edge since last poll
-  pad.prev = now;
-
-  const dpad = now.up ? 'up' : now.down ? 'down' : now.left ? 'left' : now.right ? 'right' : null;
-  const move = dpad || stickDir(ax(0), ax(1));
-  const rstick = stickDir(ax(2), ax(3));
-  const face = now.y ? 'up' : now.a ? 'down' : now.x ? 'left' : now.b ? 'right' : null;
-  if (move || rstick || Object.values(now).some(Boolean)) { pad.lastUsed = true; touch.lastUsed = false; ac(); }
-  const padActive = Object.keys(now).some(pressed) || (move && move !== pad.prevMove) || (rstick && rstick !== pad.prevR);
-  pad.prevMove = move; pad.prevR = rstick;
-  if (padActive && userActivity()) return;
+  for (const st of pads) if (st) { st.live = false; st.move = st.fire = null; st.fireBtn = st.strafe = false; }
+  const live = [];
+  for (const gp of list) {
+    if (!gp || !gp.connected || gp.index > 3) continue;
+    const st = pads[gp.index] || (pads[gp.index] = { prev: {}, prevMove: null, prevR: null });
+    st.live = true;
+    const btn = i => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); };
+    const ax = i => gp.axes[i] || 0;
+    const now = {
+      a: btn(0), b: btn(1), x: btn(2), y: btn(3), lb: btn(4), rb: btn(5), lt: btn(6), rt: btn(7),
+      back: btn(8), start: btn(9), up: btn(12), down: btn(13), left: btn(14), right: btn(15),
+    };
+    const edge = {};                           // rising edges since the last poll
+    for (const k in now) edge[k] = now[k] && !st.prev[k];
+    st.prev = now;
+    const dpad = now.up ? 'up' : now.down ? 'down' : now.left ? 'left' : now.right ? 'right' : null;
+    const move = dpad || stickDir(ax(0), ax(1));
+    const rstick = stickDir(ax(2), ax(3));
+    const face = now.y ? 'up' : now.a ? 'down' : now.x ? 'left' : now.b ? 'right' : null;
+    const active = Object.values(edge).some(Boolean) || (move && move !== st.prevMove) || (rstick && rstick !== st.prevR);
+    st.prevMove = move; st.prevR = rstick;
+    if (move || rstick || Object.values(now).some(Boolean)) { pad.lastUsed = true; touch.lastUsed = false; ac(); }
+    live.push({ i: gp.index, st, now, edge, move, rstick, face, active });
+  }
+  pad.connected = live.length > 0; pad.count = live.length;
+  if (!live.length) return;
+  if (live.some(l => l.active) && userActivity()) return;
+  const pressed = k => live.some(l => l.edge[k]);
 
   const inGame = (state === 'play' || state === 'dying') && !paused && !menu;
   if (inGame) {
-    pad.move = move;
-    if (settings.fireMode === 'omni') pad.fire = rstick || face;
-    else pad.fireBtn = now.a || now.rb || now.rt;
-    pad.strafe = now.lb || now.lt;
-    if (settings.fireMode === 'omni' ? (pressed('rb') || pressed('lb')) : pressed('x')) dropMine();
+    for (const l of live) {
+      const p = padPlayer(l.i);
+      if (!p || p.dev === 'cpu') continue;
+      l.st.move = l.move;
+      if (settings.fireMode === 'omni') l.st.fire = l.rstick || l.face;
+      else l.st.fireBtn = l.now.a || l.now.rb || l.now.rt;
+      l.st.strafe = l.now.lb || l.now.lt;
+      if (settings.fireMode === 'omni' ? (l.edge.rb || l.edge.lb) : l.edge.x) dropMine(p);
+    }
     pad.navDir = null;
     if (pressed('start')) handleKeyDown('KeyP');
     if (pressed('back')) handleKeyDown('KeyO');
     return;
   }
 
-  // ---- screens & menus ----
+  // ---- screens & menus (any pad) ----
   if (menu === 'keys' && capturing) { if (pressed('b')) handleKeyDown('Escape'); return; }  // pad can't bind keys
+  const move = (live.find(l => l.move) || {}).move || null;
   if (menu || state === 'gameover' || state === 'initials') {
     // navigation with auto-repeat while held
     if (move) {
@@ -964,6 +1101,7 @@ function pollGamepad(dt) {
     if (pressed('b')) handleKeyDown('Escape');
   } else if (state === 'title') {
     if (pressed('a') || pressed('start')) handleKeyDown('Enter');
+    else if (pressed('b')) handleKeyDown('Digit2');                  // two-player setup
   } else if (paused) {
     if (pressed('a') || pressed('start') || pressed('b')) handleKeyDown('KeyP');
   }
@@ -1039,7 +1177,9 @@ makeStick($('lstick'), d => { touch.move = d; });
 makeStick($('rstick'), d => { touch.fire = d; });
 holdButton($('bfire'), v => { touch.fireBtn = v; });
 holdButton($('bstrafe'), v => { touch.strafe = v; });
-tapButton($('bmine'), () => dropMine());
+const touchPlayer = () => coop ? players.find(p => p.dev === 'touch') || null : players[0];
+const kbPlayer = () => coop ? players.find(p => p.dev === 'kb') || null : players[0];
+tapButton($('bmine'), () => dropMine(touchPlayer()));
 tapButton($('bok'), () => handleKeyDown(paused && !menu ? 'KeyP' : 'Enter'));   // OK also resumes from pause
 tapButton($('bback'), () => handleKeyDown(state === 'initials' ? 'Backspace' : 'Escape'));
 for (const b of document.querySelectorAll('#tbar button[data-k]')) tapButton(b, () => handleKeyDown(b.dataset.k));
@@ -1061,7 +1201,8 @@ cv.addEventListener('pointerdown', ev => {
 function updateTouch(dt) {
   if (!touch.enabled) return;
   const inGame = (state === 'play' || state === 'dying') && !paused && !menu;
-  const ui = inGame ? (settings.fireMode === 'omni' ? 'omni' : 'facing') : 'menu';
+  const tp = touchPlayer();
+  const ui = !inGame ? 'menu' : !tp ? 'none' : settings.fireMode === 'omni' ? 'omni' : 'facing';   // 'none': nobody plays by touch
   if (ui !== touch.ui) {
     touch.ui = ui;
     $('rstick').classList.toggle('hide', ui !== 'omni');
@@ -1069,9 +1210,13 @@ function updateTouch(dt) {
     $('bstrafe').classList.toggle('hide', ui !== 'facing');
     $('bok').classList.toggle('hide', ui !== 'menu');
     $('bback').classList.toggle('hide', ui !== 'menu');
-    if (ui === 'menu') { touch.fire = null; touch.fireBtn = touch.strafe = false; }
+    $('lstick').classList.toggle('hide', ui === 'none');
+    if (ui === 'menu' || ui === 'none') { touch.fire = null; touch.fireBtn = touch.strafe = false; }
+    if (ui === 'none') touch.move = null;
   }
-  const mineUi = inGame && mineStock > 0 ? 'MINE \u00d7' + mineStock : '';
+  const titleUi = state === 'title' && !menu && !demo;           // the 2P button only matters on the title
+  if (titleUi !== touch.titleUi) { touch.titleUi = titleUi; $('b2p').classList.toggle('hide', !titleUi); }
+  const mineUi = inGame && tp && tp.mineStock > 0 ? 'MINE \u00d7' + tp.mineStock : '';
   if (mineUi !== touch.mineUi) {
     touch.mineUi = mineUi;
     $('bmine').classList.toggle('hide', !mineUi);
@@ -1200,48 +1345,102 @@ function roundRect(g, x, y, w, h, r) {
 }
 
 // ---------- Game state ----------
-let state = 'title';   // title | play | dying | gameover
+let state = 'title';   // title | play | dying | initials | gameover
 let paused = false;
 const savedHi = Number(localStorage.getItem('circuitSiegeHi'));
-let score = 0, hi = Number.isFinite(savedHi) && savedHi > 0 ? Math.min(Math.floor(savedHi), 1e9) : 0, lives = 3, wave = 1, nextLife = 10000;
-let player, enemies = [], bullets = [], particles = [], floaters = [];
-let core = { ready: true, cd: 0 }, items = [], itemTimer = 8, fx = {}, rings = [];
+let hi = Number.isFinite(savedHi) && savedHi > 0 ? Math.min(Math.floor(savedHi), 1e9) : 0, wave = 1;
+let coop = false;      // a two-player game
+let players = [], enemies = [], bullets = [], particles = [], floaters = [];
+let cores = [], items = [], itemTimer = 8, fx = {}, rings = [];
 let waveInfo = null, banner = null, shake = 0, time = 0, deathTimer = 0;
+const RESPAWN_T = 2.2;
+// timed effects that belong to the player who picked them up; the rest affect the whole board
+const PLAYER_FX = new Set(['shield', 'rapid', 'twin', 'slug', 'stun']);
+const teamScore = () => players.reduce((a, p) => a + p.score, 0);
+const alivePlayers = () => players.filter(p => !p.dead);
+const pfxOn = (p, k) => (p.fx[k] || 0) > 0;
+const ffOn = () => coop && (settings.friendlyFire || fxOn('misfire'));
 
-// ---------- High score table: top 10 with 3-letter initials ----------
+// One recharge core in a solo game; two in co-op, one per player (either player can use both).
+function setupCores() {
+  const spots = coop ? [[3, 4], [7, 4]] : [[CX, CY]];
+  cores = spots.map(([gx, gy]) => ({ gx, gy, ready: true, cd: 0 }));
+}
+const coreFor = p => cores[coop ? p.id : 0] || cores[0];
+// dev: 'solo' (every input drives player 1), or the device chosen on the setup screen
+function makePlayer(id) {
+  const su = settings.setup[id];
+  const p = { id, dev: coop ? su.dev : 'solo', look: { icon: su.icon, color: su.color },
+              score: 0, lives: settings.startDrones, nextLife: 10000, mineStock: 0, fx: {}, ai: { move: null, fire: null } };
+  placePlayer(p);
+  return p;
+}
+function placePlayer(p) {
+  const c = coreFor(p);
+  Object.assign(p, { gx: c.gx, gy: c.gy, dir: null, face: 'up', speed: 4.2, ammo: MAX_AMMO, inv: 2.5, fireCd: 0, dead: false, respawnT: 0 });
+}
+
+// ---------- High score tables: top 10 solo, and top 10 co-op teams, with 3-letter initials ----------
 const MAX_SCORES = 10;
-let scores = (function loadScores() {
+const validScoreRow = r => r && typeof r === 'object' && Number.isInteger(r.s) && r.s > 0 && r.s <= 1e9;
+const cleanWave = w => Number.isInteger(w) && w >= 0 && w < 10000 ? w : 0;
+function loadTable(key) {
   let t = [];
-  try { t = JSON.parse(localStorage.getItem('circuitSiegeScores') || '[]'); } catch (e) {}
-  if (!Array.isArray(t)) t = [];
-  t = t.filter(r => r && typeof r === 'object' && typeof r.i === 'string' && /^[A-Z-]{3}$/.test(r.i) &&
-                    Number.isInteger(r.s) && r.s > 0 && r.s <= 1e9)
-       .map(r => ({ i: r.i, s: r.s, w: Number.isInteger(r.w) && r.w >= 0 && r.w < 10000 ? r.w : 0,
-                    m: typeof r.m === 'string' && /^[ENH]5?$/.test(r.m) ? r.m : '' }));
-  if (!t.length && hi > 0) t.push({ i: '---', s: hi, w: 0 });        // carry over the old single high score
+  try { t = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) {}
+  return Array.isArray(t) ? t : [];
+}
+let scores = (function loadScores() {
+  let t = loadTable('circuitSiegeScores')
+    .filter(r => validScoreRow(r) && typeof r.i === 'string' && /^[A-Z-]{3}$/.test(r.i))
+    .map(r => ({ i: r.i, s: r.s, w: cleanWave(r.w), m: typeof r.m === 'string' && /^[ENH]5?$/.test(r.m) ? r.m : '' }));
+  if (!t.length && hi > 0) t.push({ i: '---', s: hi, w: 0, m: '' });   // carry over the old single high score
   return t.sort((a, b) => b.s - a.s).slice(0, MAX_SCORES);
 })();
+// co-op rows: team score with both players' initials (CPU for a computer player)
+let coopScores = loadTable('circuitSiegeCoopScores')
+  .filter(r => validScoreRow(r) && [r.a, r.b].every(n => typeof n === 'string' && /^[A-Z-]{3}$/.test(n)))
+  .map(r => ({ a: r.a, b: r.b, s: r.s, w: cleanWave(r.w), m: typeof r.m === 'string' && /^[ENH]5?F?$/.test(r.m) ? r.m : '' }))
+  .sort((a, b) => b.s - a.s).slice(0, MAX_SCORES);
 if (scores.length) hi = Math.max(hi, scores[0].s);
-const qualifies = s => s > 0 && (scores.length < MAX_SCORES || s > scores[scores.length - 1].s);
+let coopHi = coopScores.length ? coopScores[0].s : 0;
+const hiNow = () => coop ? coopHi : hi;
+const qualifiesIn = (t, s) => s > 0 && (t.length < MAX_SCORES || s > t[t.length - 1].s);
+const qualifies = s => qualifiesIn(scores, s);
 let entry = null, scoreHighlight = -1, menuT = 0;     // initials being entered; new row to highlight; auto-close timer
-// mode tag stored with each score: difficulty letter, plus 5 if the game started with five drones
-const modeTag = () => DIFFICULTY[settings.difficulty].tag + (settings.startDrones === 5 ? '5' : '');
-function addScoreEntry(initials, s, w) {
-  const row = { i: initials, s, w, m: modeTag() };
-  scores.push(row);
-  scores.sort((a, b) => b.s - a.s);
-  scores = scores.slice(0, MAX_SCORES);
-  localStorage.setItem('circuitSiegeScores', JSON.stringify(scores));
-  localStorage.setItem('circuitSiegeInitials', initials);
-  return scores.indexOf(row);
+let scoresView = 'solo';                              // which table the HIGH SCORES screen shows
+// mode tag stored with each score: difficulty letter, 5 if the game started with five drones, F if friendly fire was on (co-op)
+const modeTag = () => DIFFICULTY[settings.difficulty].tag + (settings.startDrones === 5 ? '5' : '') + (coop && settings.friendlyFire ? 'F' : '');
+function addScoreEntry(row) {
+  const t = coop ? coopScores : scores;
+  t.push(row);
+  t.sort((a, b) => b.s - a.s);
+  t.length = Math.min(t.length, MAX_SCORES);
+  localStorage.setItem(coop ? 'circuitSiegeCoopScores' : 'circuitSiegeScores', JSON.stringify(t));
+  return t.indexOf(row);
 }
+const initialsKeyFor = id => id ? 'circuitSiegeInitialsP2' : 'circuitSiegeInitials';
+function entryLetters(id) {
+  const last = localStorage.getItem(initialsKeyFor(id));
+  return (/^[A-Z]{3}$/.test(last || '') ? last : 'AAA').split('');
+}
+// every human player enters initials in turn (a computer player is CPU)
 function startEntry() {
-  const last = localStorage.getItem('circuitSiegeInitials');
-  entry = { letters: (/^[A-Z]{3}$/.test(last || '') ? last : 'AAA').split(''), pos: 0 };
+  const who = players.filter(p => p.dev !== 'cpu').map(p => p.id);
+  entry = { who, k: 0, names: players.map(p => p.dev === 'cpu' ? 'CPU' : '---'), letters: entryLetters(who[0]), pos: 0 };
   state = 'initials';
 }
 function finishEntry() {
-  scoreHighlight = addScoreEntry(entry.letters.join(''), score, wave);
+  const id = entry.who[entry.k], name = entry.letters.join('');
+  entry.names[id] = name;
+  localStorage.setItem(initialsKeyFor(id), name);
+  if (++entry.k < entry.who.length) {                // next player's turn
+    entry.letters = entryLetters(entry.who[entry.k]); entry.pos = 0;
+    return;
+  }
+  const row = coop ? { a: entry.names[0], b: entry.names[1], s: teamScore(), w: wave, m: modeTag() }
+                   : { i: name, s: players[0].score, w: wave, m: modeTag() };
+  scoreHighlight = addScoreEntry(row);
+  scoresView = coop ? 'coop' : 'solo';
   entry = null;
   state = 'gameover';
   goIdx = 0; goReadyAt = time + 0.6;
@@ -1259,36 +1458,32 @@ function initialsKey(code) {
   else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space' || code === 'Escape') finishEntry();
 }
 
-function newGame() {
-  score = 0; lives = settings.startDrones; nextLife = 10000;
-  mines = []; mineStock = 0; emines = [];
-  cycle = 1; boardFade = null;
+function resetBoard() {
+  mines = []; emines = [];
+  boardFade = null;
   enemies = []; bullets = []; particles = []; floaters = [];
-  core = { ready: true, cd: 0 }; items = []; itemTimer = 8; fx = {}; rings = [];
-  resetPlayer();
-  startWave(1);
+  items = []; itemTimer = 8; fx = {}; rings = [];
+  setupCores();
+  players = (coop ? [0, 1] : [0]).map(makePlayer);
   state = 'play'; paused = false;
   clearInput();
+}
+
+// two: a co-op game with the players chosen on the setup screen
+function newGame(two = false) {
+  coop = two;
+  cycle = 1;
+  resetBoard();
+  startWave(1);
 }
 
 // Continue after game over: replay the wave you died on, keeping the system cycle,
 // with a fresh set of drones. The score starts again from zero.
 function continueGame() {
   const w = wave;
-  score = 0; lives = settings.startDrones; nextLife = 10000;
-  mines = []; mineStock = 0; emines = [];
-  boardFade = null;
-  enemies = []; bullets = []; particles = []; floaters = [];
-  core = { ready: true, cd: 0 }; items = []; itemTimer = 8; fx = {}; rings = [];
-  resetPlayer();
+  resetBoard();
   startWave(w);
   banner.sub = `CONTINUE · CYCLE ${cycle}`;
-  state = 'play'; paused = false;
-  clearInput();
-}
-
-function resetPlayer() {
-  player = { gx: CX, gy: CY, dir: null, face: 'up', speed: 4.2, ammo: MAX_AMMO, inv: 2.5, fireCd: 0 };
 }
 
 function startWave(n) {
@@ -1317,15 +1512,19 @@ function startWave(n) {
   bullets = bullets.filter(b => b.owner === 'p');
 }
 
-function addScore(n, x, y, color = '#fff') {
-  score += n;
+// points go to player p (whoever's shot, mine, EMP or ram did it); each player earns their own extra drones
+function addScore(n, x, y, color = '#fff', p = players[0]) {
+  if (!p) return;
+  p.score += n;
   if (x !== undefined) floaters.push({ x, y, text: '' + n, t: 1, color });
-  if (score >= nextLife) {
-    nextLife += 10000; lives++;
+  if (p.score >= p.nextLife) {
+    p.nextLife += 10000; p.lives++;
     sfx.life();
-    floaters.push({ x: sx(player.gx), y: sy(player.gy) - 20, text: '1UP', t: 1.5, color: '#7fffb0' });
+    floaters.push({ x: sx(p.gx), y: sy(p.gy) - 20, text: '1UP', t: 1.5, color: '#7fffb0' });
   }
-  if (score > hi && !demo) { hi = score; localStorage.setItem('circuitSiegeHi', hi); }
+  if (demo) return;
+  if (coop) coopHi = Math.max(coopHi, teamScore());
+  else if (p.score > hi) { hi = p.score; localStorage.setItem('circuitSiegeHi', hi); }
 }
 
 function burst(x, y, color, n = 18, spd = 160, life = 0.6) {
@@ -1383,7 +1582,7 @@ function spawnEnemy(spec) {
   const nodes = [];
   for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
     if (i !== 0 && j !== 0 && i !== NX - 1 && j !== NY - 1) continue;
-    if (Math.abs(i - player.gx) + Math.abs(j - player.gy) < 5) continue;
+    if (players.some(p => !p.dead && Math.abs(i - p.gx) + Math.abs(j - p.gy) < 5)) continue;
     if (enemies.some(e => Math.hypot(e.gx - i, e.gy - j) < 1)) continue;
     nodes.push([i, j]);
   }
@@ -1403,13 +1602,20 @@ function spawnEnemy(spec) {
   return true;
 }
 
+// intruders hunt (and aim at) the nearest drone still on the board
+function nearestPlayer(e) {
+  let best = null, bd = Infinity;
+  for (const p of players) if (!p.dead && dist(p, e) < bd) { bd = dist(p, e); best = p; }
+  return best;
+}
 function chooseEnemyDir(e) {
   const opts = DIR_LIST.filter(d => canGo(e, d));
   let o2 = opts.filter(d => d !== OPP[e.dir]);
   if (!o2.length) o2 = opts;
   if (!o2.length) return null;
-  if (Math.random() < e.chase) {
-    const dx = player.gx - e.gx, dy = player.gy - e.gy;
+  const tgt = nearestPlayer(e);
+  if (tgt && Math.random() < e.chase) {
+    const dx = tgt.gx - e.gx, dy = tgt.gy - e.gy;
     const prefs = [];
     const h = dx > 0.1 ? 'right' : dx < -0.1 ? 'left' : null;
     const v = dy > 0.1 ? 'down' : dy < -0.1 ? 'up' : null;
@@ -1420,7 +1626,8 @@ function chooseEnemyDir(e) {
   return pick(o2);
 }
 
-function hitEnemy(e, idx) {
+// by: the player whose shot, mine, EMP or shield ram did it (gets the points)
+function hitEnemy(e, idx, by = players[0]) {
   const t = ETYPES[e.type];
   const x = sx(e.gx), y = sy(e.gy);
   const col = ecolor(e);
@@ -1434,12 +1641,12 @@ function hitEnemy(e, idx) {
     e.hp--; e.morph = 0.25;
     burst(x, y, '#ffffff', 8, 140, 0.3);
     burst(x, y, col, 6, 120, 0.4);
-    addScore(HIT_PTS);
+    addScore(HIT_PTS, undefined, undefined, undefined, by);
     sfx.clank();
     return;
   }
   const pts = e.type === 'layer' ? t.pts : t.pts * (e.cycle || 1);   // the layer is always worth 50
-  addScore(pts, x, y - 10, col);
+  addScore(pts, x, y - 10, col, by);
   const big = e.type === 'daemon';
   burst(x, y, col, big ? 40 : 22, big ? 260 : 200, big ? 0.9 : 0.6);
   burst(x, y, '#ffffff', 6, 90, 0.3);
@@ -1491,6 +1698,7 @@ const ITEMS = {
   blackout:{ name: 'BLACKOUT',good: false, color: '#ff4040', weight: 6,  dur: 6,  tag: 'DARK 6s',  info: 'The board goes dark except around your drone.' },
   stun:    { name: 'STUN',    good: false, color: '#ff4040', weight: 6,  dur: 1,  tag: 'FROZEN 1s', info: 'Your drone freezes for 1 second: no moving or shooting.' },
   barrier: { name: 'BARRIER', good: false, color: '#ff4040', weight: 6,  dur: 3,  tag: 'FOE SHIELD', info: 'Intruders get a one-hit shield for 3 seconds.' },
+  misfire: { name: 'MISFIRE', good: false, color: '#ff4040', weight: 6,  dur: 5,  tag: '2P: FF 5s', info: 'Two players only: friendly fire is on for 5 seconds.' },
 };
 const GOOD_ITEMS = Object.keys(ITEMS).filter(k => ITEMS[k].good);
 const BAD_ITEMS = Object.keys(ITEMS).filter(k => !ITEMS[k].good);
@@ -1501,14 +1709,13 @@ const SHIELD_RAM_CD = 0.4;     // while shielded, the same intruder can be ramme
 // Dropped where the drone is; armed after MINE_ARM seconds; an intruder touching an armed mine
 // sets it off, hitting every intruder within MINE_RADIUS cells twice. Never hurts the drone.
 const MAX_MINES = 9, MINE_ARM = 0.5, MINE_RADIUS = 1.1, MINE_HITS = 2;
-let mines = [], mineStock = 0;
+let mines = [];
 
-function dropMine() {
-  if (state !== 'play' || mineStock <= 0) return false;
-  const p = player;
+function dropMine(p = players[0]) {
+  if (state !== 'play' || !p || p.dead || p.mineStock <= 0) return false;
   if (mines.some(m => Math.hypot(m.gx - p.gx, m.gy - p.gy) < 0.6)) return false;   // not on top of another
-  mines.push({ gx: p.gx, gy: p.gy, arm: MINE_ARM, seed: Math.random() * 10 });
-  mineStock--;
+  mines.push({ gx: p.gx, gy: p.gy, arm: MINE_ARM, seed: Math.random() * 10, by: p.id });
+  p.mineStock--;
   sfx.drop();
   return true;
 }
@@ -1520,12 +1727,13 @@ function explodeMine(m) {
   burst(x, y, '#ffffff', 12, 140, 0.4);
   sfx.boom();
   shake = Math.max(shake, 7);
-  for (const em of [...emines]) if (Math.hypot(em.gx - m.gx, em.gy - m.gy) <= MINE_RADIUS) destroyEnemyMine(em);
+  const by = players[m.by] || players[0];           // the mine's owner gets the points
+  for (const em of [...emines]) if (Math.hypot(em.gx - m.gx, em.gy - m.gy) <= MINE_RADIUS) destroyEnemyMine(em, true, by);
   for (const e of [...enemies]) {
     if (e.warp > 0 || Math.hypot(e.gx - m.gx, e.gy - m.gy) > MINE_RADIUS) continue;
     for (let k = 0; k < MINE_HITS; k++) {
       const i = enemies.indexOf(e);
-      if (i >= 0) hitEnemy(e, i);
+      if (i >= 0) hitEnemy(e, i, by);
     }
   }
 }
@@ -1552,12 +1760,12 @@ function layEnemyMine(e) {
   sfx.drop();
   return true;
 }
-function destroyEnemyMine(m, award = true) {
+function destroyEnemyMine(m, award = true, by = players[0]) {
   const i = emines.indexOf(m);
   if (i < 0) return;
   emines.splice(i, 1);
   burst(sx(m.gx), sy(m.gy), EMINE_COLOR, 14, 130, 0.45);
-  if (award) addScore(EMINE_PTS, sx(m.gx), sy(m.gy) - 12, '#ff8080');
+  if (award) addScore(EMINE_PTS, sx(m.gx), sy(m.gy) - 12, '#ff8080', by);
 }
 function updateEnemyMines(dt) {
   for (const m of emines) if (m.arm > 0) m.arm -= dt;
@@ -1576,41 +1784,44 @@ function updateMines(dt) {
 const fxOn = k => (fx[k] || 0) > 0;
 
 function spawnItem() {
-  const keys = Object.keys(ITEMS);
+  const keys = Object.keys(ITEMS).filter(k => coop || k !== 'misfire');   // MISFIRE only means something with two players
   let r = Math.random() * keys.reduce((a, k) => a + ITEMS[k].weight, 0), kind = keys[0];
   for (const k of keys) { r -= ITEMS[k].weight; if (r <= 0) { kind = k; break; } }
   for (let tries = 0; tries < 30; tries++) {
     const gx = Math.floor(rand(0, NX)), gy = Math.floor(rand(0, NY));
-    if ((gx === CX && gy === CY) || Math.hypot(gx - player.gx, gy - player.gy) < 3) continue;
+    if (cores.some(c => c.gx === gx && c.gy === gy) || players.some(p => Math.hypot(gx - p.gx, gy - p.gy) < 3)) continue;
     if (items.some(it => it.gx === gx && it.gy === gy)) continue;
     items.push({ kind, gx, gy, t: ITEM_LIFE });
     return;
   }
 }
 
-function applyItem(it) {
+// p: the player who touched (or shot) it. Shield, Rapid, Twin, Slug, Stun, Drain, Mines, 1UP and
+// Data are theirs alone; the other effects hit the whole board.
+function applyItem(it, p = players[0]) {
   const I = ITEMS[it.kind], x = sx(it.gx), y = sy(it.gy);
   burst(x, y, I.color, 22, 150);
   floaters.push({ x, y: y - 16, text: I.name, t: 1.3, color: I.color });
-  if (I.dur) fx[it.kind] = I.dur;
+  if (I.dur) (PLAYER_FX.has(it.kind) ? p.fx : fx)[it.kind] = I.dur;
   switch (it.kind) {
-    case 'data': addScore(250 + wave * 50, x, y - 30, I.color); break;
+    case 'data': addScore(250 + wave * 50, x, y - 30, I.color, p); break;
     case 'emp': {
-      rings.push({ x: sx(player.gx), y: sy(player.gy), r: 0, t: 0.6, color: I.color });
+      rings.push({ x: sx(p.gx), y: sy(p.gy), r: 0, t: 0.6, color: I.color });
       bullets = bullets.filter(b => b.owner === 'p');
-      for (const em of [...emines]) destroyEnemyMine(em);
+      for (const em of [...emines]) destroyEnemyMine(em, true, p);
       for (const e of [...enemies]) {
         const i = enemies.indexOf(e);
-        if (i >= 0 && e.warp <= 0) hitEnemy(e, i);
+        if (i >= 0 && e.warp <= 0) hitEnemy(e, i, p);
       }
       sfx.emp(); shake = Math.max(shake, 8);
       break;
     }
-    case 'life': lives++; sfx.life(); break;
-    case 'drain': player.ammo = Math.floor(player.ammo / 2); break;
+    case 'life': p.lives++; sfx.life(); break;
+    case 'drain': p.ammo = Math.floor(p.ammo / 2); break;
     case 'barrier': for (const e of enemies) e.shielded = true; break;   // only intruders already on the board
-    case 'lockout': core.ready = false; core.cd = Math.max(core.cd, 0.01); break;
-    case 'mines': mineStock = Math.min(MAX_MINES, mineStock + 3); break;
+    case 'lockout': for (const c of cores) { c.ready = false; c.cd = Math.max(c.cd, 0.01); } break;
+    case 'mines': p.mineStock = Math.min(MAX_MINES, p.mineStock + 3); break;
+    case 'misfire': toast = { text: 'MISFIRE: FRIENDLY FIRE ON', until: time + 2 }; break;
     case 'swarm':                                  // two extra Glitches (not part of the wave count)
       for (let i = 0; i < 2; i++) spawnEnemy({ tier: 1, cycle });
       break;
@@ -1619,27 +1830,47 @@ function applyItem(it) {
 }
 
 // ---------- Player ----------
-// omni fire direction that can't be fired from the current spot (mid-lane, across it)
-function pendingCrossShot() {
-  if (demo || settings.fireMode !== 'omni') return null;
-  const tap = fireTapT > 0 && fireTap !== 'face' ? fireTap : null;
-  const d = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || tap;
-  return d && !canFire(player, d) ? d : null;
+// What player p's controls ask for this frame. A solo player listens to the keyboard, every
+// gamepad and touch; in co-op each player hears only their own device. The computer pilot
+// (demo, or a COMPUTER player) fills p.ai instead.
+function controlsFor(p) {
+  const c = { move: null, fire: null, fireBtn: false, strafe: false, tap: null, ai: false, kb: false };
+  if (p.dev === 'cpu') { c.ai = true; c.move = p.ai.move; c.fire = p.ai.fire; return c; }
+  const solo = p.dev === 'solo';
+  if (solo || p.dev === 'kb') {
+    c.kb = true;
+    c.move = held[held.length - 1] || null; c.fire = fireDirs[fireDirs.length - 1] || null;
+    c.fireBtn = fireHeld; c.strafe = shiftHeld; c.tap = fireTapT > 0 ? fireTap : null;
+  }
+  const mine = solo ? pads : p.dev.startsWith('pad') ? [pads[+p.dev[3] - 1]] : [];
+  for (const st of mine) {
+    if (!st || !st.live) continue;
+    c.move = c.move || st.move; c.fire = c.fire || st.fire; c.fireBtn = c.fireBtn || st.fireBtn; c.strafe = c.strafe || st.strafe;
+  }
+  if (solo || p.dev === 'touch') {
+    c.move = c.move || touch.move; c.fire = c.fire || touch.fire; c.fireBtn = c.fireBtn || touch.fireBtn; c.strafe = c.strafe || touch.strafe;
+  }
+  return c;
 }
-// most player shots allowed on screen (Rapid doubles it, Twin doubles it again for the paired shots)
-function shotLimit() { return (fxOn('rapid') ? 6 : MAX_PLAYER_SHOTS) * (fxOn('twin') ? 2 : 1); }
-function shotReady() {
-  const rapid = fxOn('rapid');
-  const mine = bullets.filter(b => b.owner === 'p').length;
-  return player.fireCd <= 0.05 && (player.ammo > 0 || rapid) && mine < shotLimit();
+// omni fire direction that can't be fired from the current spot (mid-lane, across it)
+function pendingCrossShot(p, c) {
+  if (c.ai || settings.fireMode !== 'omni') return null;
+  const d = c.fire || (c.tap !== 'face' ? c.tap : null);
+  return d && !canFire(p, d) ? d : null;
+}
+// most shots one player may have on screen (Rapid doubles it, Twin doubles it again for the paired shots)
+function shotLimit(p = players[0]) { return (pfxOn(p, 'rapid') ? 6 : MAX_PLAYER_SHOTS) * (pfxOn(p, 'twin') ? 2 : 1); }
+const shotsOf = p => bullets.filter(b => b.owner === 'p' && b.by === p.id).length;
+function shotReady(p) {
+  return p.fireCd <= 0.05 && (p.ammo > 0 || pfxOn(p, 'rapid')) && shotsOf(p) < shotLimit(p);
 }
 
-function updatePlayer(dt) {
-  const p = player;
+function updatePlayer(p, dt) {
+  const c = controlsFor(p);
   p.fireCd -= dt;
   p.inv -= dt;
-  fireTapT -= dt;
-  const want = fxOn('stun') ? null : demo ? ai.move : (held[held.length - 1] || pad.move || touch.move);   // STUN: frozen
+  const stunned = pfxOn(p, 'stun');
+  const want = stunned ? null : c.move;      // STUN: frozen
   if (want) {
     if (!atNode(p)) {
       const [dx] = DIRS[want];
@@ -1654,10 +1885,10 @@ function updatePlayer(dt) {
     }
     // If a cross-lane shot is waiting and ready, stop at the junction reached this frame so it
     // can fire there (otherwise the drone glides straight through every junction while moving).
-    const pend = pendingCrossShot();
-    stepMove(p, p.speed * (fxOn('slug') ? 0.5 : 1) * dt, e => (pend && shotReady()) ? null : (canGo(e, want) ? want : null));
+    const pend = pendingCrossShot(p, c);
+    stepMove(p, p.speed * (pfxOn(p, 'slug') ? 0.5 : 1) * dt, e => (pend && shotReady(p)) ? null : (canGo(e, want) ? want : null));
     // facing is locked while strafing (facing mode) or while holding a fire key (omni mode)
-    const lockFace = demo ? !!ai.fire : settings.fireMode === 'facing' ? (shiftHeld || pad.strafe || touch.strafe) : (fireDirs.length > 0 || !!pad.fire || !!touch.fire);
+    const lockFace = c.ai ? !!c.fire : settings.fireMode === 'facing' ? c.strafe : !!c.fire;
     if (!lockFace) {
       if (p.dir) p.face = p.dir;
       else if (atNode(p)) p.face = want;
@@ -1668,56 +1899,82 @@ function updatePlayer(dt) {
 
   // firing
   // a tap is remembered briefly, so a quick press still fires (and a cross-lane tap fires at the next junction)
-  const tap = fireTapT > 0 ? fireTap : null;
   let fdir = null;
-  if (demo) fdir = ai.fire;
-  else if (settings.fireMode === 'omni') fdir = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || (tap !== 'face' ? tap : null);
-  else if (fireHeld || pad.fireBtn || touch.fireBtn || tap === 'face') fdir = p.face;
-  if (fdir && p.fireCd <= 0 && !fxOn('stun')) {
-    const mine = bullets.filter(b => b.owner === 'p').length;
-    const rapid = fxOn('rapid');
+  if (c.ai) fdir = c.fire;
+  else if (settings.fireMode === 'omni') fdir = c.fire || (c.tap !== 'face' ? c.tap : null);
+  else if (c.fireBtn || c.tap === 'face') fdir = p.face;
+  if (fdir && p.fireCd <= 0 && !stunned) {
+    const rapid = pfxOn(p, 'rapid');
     if (p.ammo <= 0 && !rapid) {
       sfx.empty(); p.fireCd = 0.4;
       floaters.push({ x: sx(p.gx), y: sy(p.gy) - 18, text: 'NO CHARGE', t: 0.6, color: '#ff6b6b' });
-    } else if (mine < shotLimit() && canFire(p, fdir)) {
+    } else if (shotsOf(p) < shotLimit(p) && canFire(p, fdir)) {
       // (a cross-lane shot taken mid-lane waits until the drone reaches the next junction)
-      const [dx, dy] = DIRS[fdir];
-      bullets.push({ gx: p.gx + dx * 0.25, gy: p.gy + dy * 0.25, dx, dy, speed: 14, owner: 'p' });
-      if (fxOn('twin')) bullets.push({ gx: p.gx - dx * 0.25, gy: p.gy - dy * 0.25, dx: -dx, dy: -dy, speed: 14, owner: 'p' });
+      const [dx, dy] = DIRS[fdir], color = lookColor(p.look);
+      bullets.push({ gx: p.gx + dx * 0.25, gy: p.gy + dy * 0.25, dx, dy, speed: 14, owner: 'p', by: p.id, color });
+      if (pfxOn(p, 'twin')) bullets.push({ gx: p.gx - dx * 0.25, gy: p.gy - dy * 0.25, dx: -dx, dy: -dy, speed: 14, owner: 'p', by: p.id, color });
       if (!rapid) p.ammo--;
       p.fireCd = rapid ? 0.085 : 0.17;
       p.face = fdir;
-      fireTap = null;                       // the tap has been used
+      if (c.kb) fireTap = null;             // the tap has been used
       sfx.shoot();
     }
   }
 
-  // recharge core
-  if (core.ready && !fxOn('lockout') && Math.hypot(p.gx - CX, p.gy - CY) < 0.35 && p.ammo < MAX_AMMO) {
-    p.ammo = MAX_AMMO; core.ready = false; core.cd = CORE_CD;
-    sfx.recharge();
-    burst(sx(CX), sy(CY), '#5cf2ff', 26, 140);
-    floaters.push({ x: sx(CX), y: sy(CY) - 22, text: 'RECHARGED', t: 1.2, color: '#5cf2ff' });
+  // recharge cores (either player can use either core)
+  for (const core of cores) {
+    if (core.ready && !fxOn('lockout') && Math.hypot(p.gx - core.gx, p.gy - core.gy) < 0.35 && p.ammo < MAX_AMMO) {
+      p.ammo = MAX_AMMO; core.ready = false; core.cd = CORE_CD;
+      sfx.recharge();
+      const col = coreColor(core);
+      burst(sx(core.gx), sy(core.gy), col, 26, 140);
+      floaters.push({ x: sx(core.gx), y: sy(core.gy) - 22, text: 'RECHARGED', t: 1.2, color: col });
+    }
   }
 
   // pickups
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
-    if (Math.hypot(p.gx - it.gx, p.gy - it.gy) < 0.45) { items.splice(i, 1); applyItem(it); }
+    if (Math.hypot(p.gx - it.gx, p.gy - it.gy) < 0.45) { items.splice(i, 1); applyItem(it, p); }
   }
 }
 
-function killPlayer() {
-  if (player.inv > 0 || state !== 'play') return;
-  const x = sx(player.gx), y = sy(player.gy);
-  burst(x, y, '#5cf2ff', 50, 260, 1.1);
+// Solo: losing the drone pauses the action (state 'dying') until it respawns at the core.
+// Co-op: the board plays on; the drone respawns at its own core after RESPAWN_T seconds while it
+// has drones left, and the game ends once both players are out.
+function killPlayer(p = players[0]) {
+  if (!p || p.dead || p.inv > 0 || state !== 'play') return;
+  const x = sx(p.gx), y = sy(p.gy);
+  burst(x, y, lookColor(p.look), 50, 260, 1.1);
   burst(x, y, '#ffffff', 20, 160, 0.6);
   sfx.die();
   shake = 12;
-  lives--;
-  fx = {};                                   // all timed effects end with the drone
-  state = 'dying';
-  deathTimer = 2.2;
+  p.lives--;
+  p.fx = {};                                 // the drone's timed effects end with it
+  p.dead = true;
+  p.respawnT = RESPAWN_T;
+  if (!coop) { fx = {}; state = 'dying'; deathTimer = RESPAWN_T; return; }
+  if (players.every(q => q.dead && q.lives <= 0)) { state = 'dying'; deathTimer = RESPAWN_T; }
+}
+// a drone comes back at its own core; nearby intruders are scattered back to the edges
+function respawn(p) {
+  placePlayer(p);
+  const c = coreFor(p);
+  for (const e of enemies) if (Math.hypot(e.gx - c.gx, e.gy - c.gy) < 3) { e.warp = 0; e.dead = true; }
+  enemies = enemies.filter(e => !e.dead);
+}
+// a friendly shot hit partner q: shields and post-respawn invulnerability block it
+function friendlyHit(q) {
+  const x = sx(q.gx), y = sy(q.gy);
+  if (pfxOn(q, 'shield')) { sfx.absorb(); burst(x, y, ITEMS.shield.color, 6, 90, 0.3); return; }
+  if (settings.ffEffect === 'stun') {
+    q.fx.stun = Math.max(q.fx.stun || 0, ITEMS.stun.dur);
+    floaters.push({ x, y: y - 20, text: 'STUNNED', t: 1, color: '#bff4ff' });
+    sfx.clank();
+  } else {
+    floaters.push({ x, y: y - 20, text: 'FRIENDLY FIRE', t: 1.3, color: '#ff8080' });
+    killPlayer(q);
+  }
 }
 
 // ---------- Update ----------
@@ -1742,20 +1999,16 @@ function update(dt) {
     deathTimer -= dt;
     if (deathTimer <= 0) {
       bullets = [];
-      if (lives > 0) {
-        resetPlayer();
-        // nearby intruders get scattered back to the edges
-        for (const e of enemies) {
-          if (Math.hypot(e.gx - CX, e.gy - CY) < 3) { e.warp = 0; e.dead = true; }
-        }
-        enemies = enemies.filter(e => !e.dead);
+      if (!coop && players[0].lives > 0) {
+        respawn(players[0]);
         state = 'play';
       } else if (demo) {
         endDemo(true);
       } else {
         clearInput();
         sfx.over();
-        if (qualifies(score)) startEntry();     // made the top 10: enter initials first
+        const humans = players.some(p => p.dev !== 'cpu');
+        if (humans && (coop ? qualifiesIn(coopScores, teamScore()) : qualifies(players[0].score))) startEntry();   // made the top 10: initials first
         else { state = 'gameover'; goIdx = 0; goReadyAt = time + 1.2; }   // delay so frantic firing doesn't skip it
       }
     }
@@ -1765,15 +2018,20 @@ function update(dt) {
 
   if (banner) { banner.t -= dt; if (banner.t <= 0) banner = null; }
 
-  updatePlayer(dt);
+  fireTapT -= dt;
+  for (const p of players) {
+    if (!p.dead) updatePlayer(p, dt);
+    else if (p.lives > 0 && (p.respawnT -= dt) <= 0) respawn(p);   // co-op: back at its own core
+  }
 
   // timed effects
   for (const k in fx) if ((fx[k] -= dt) <= 0) delete fx[k];
+  for (const p of players) for (const k in p.fx) if ((p.fx[k] -= dt) <= 0) delete p.fx[k];
   if (!fxOn('barrier')) for (const e of enemies) e.shielded = false;   // shields drop when BARRIER ends
   const frozen = fxOn('freeze'), frenzy = fxOn('frenzy');
 
   // core cooldown
-  if (!core.ready) { core.cd -= dt; if (core.cd <= 0) core.ready = true; }
+  for (const core of cores) if (!core.ready) { core.cd -= dt; if (core.cd <= 0) core.ready = true; }
 
   // pickups
   for (let i = items.length - 1; i >= 0; i--) if ((items[i].t -= dt) <= 0) items.splice(i, 1);
@@ -1815,11 +2073,13 @@ function update(dt) {
       if (e.fireCd <= 0) {
         const base = Math.max(0.9, 2.4 - wave * 0.12) * T.fireMul * DIFFICULTY[settings.difficulty].fire;
         e.fireCd = base * rand(0.8, 1.3);
-        const p = player;
         let d = null;
-        if (isInt(e.gy) && isInt(p.gy) && Math.round(e.gy) === Math.round(p.gy) && Math.abs(p.gx - e.gx) > 0.5) d = p.gx > e.gx ? 'right' : 'left';
-        else if (isInt(e.gx) && isInt(p.gx) && Math.round(e.gx) === Math.round(p.gx) && Math.abs(p.gy - e.gy) > 0.5) d = p.gy > e.gy ? 'down' : 'up';
-        else if (e.dir && Math.random() < (e.type === 'daemon' ? 0.4 : 0.2)) d = e.dir;
+        for (const p of alivePlayers().sort((a, b) => dist(a, e) - dist(b, e))) {   // the nearest lined-up drone
+          if (isInt(e.gy) && isInt(p.gy) && Math.round(e.gy) === Math.round(p.gy) && Math.abs(p.gx - e.gx) > 0.5) d = p.gx > e.gx ? 'right' : 'left';
+          else if (isInt(e.gx) && isInt(p.gx) && Math.round(e.gx) === Math.round(p.gx) && Math.abs(p.gy - e.gy) > 0.5) d = p.gy > e.gy ? 'down' : 'up';
+          if (d) break;
+        }
+        if (!d && e.dir && Math.random() < (e.type === 'daemon' ? 0.4 : 0.2)) d = e.dir;
         if (d) {
           enemyFire(e, d, T.boltMul || 1);
           if (e.type === 'sentinel') enemyFire(e, OPP[d], 1, true);   // fires both ways along its lane
@@ -1838,26 +2098,27 @@ function update(dt) {
     if (b.gx < -0.7 || b.gx > NX - 0.3 || b.gy < -0.7 || b.gy > NY - 0.3) b.dead = true;
   }
 
-  // collisions: player shots vs enemies / enemy shots
+  // collisions: player shots vs enemies / enemy shots (points go to the shooter)
   for (const b of bullets) {
     if (b.dead || b.owner !== 'p') continue;
+    const by = players[b.by] || players[0];
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
       if (e.warp > 0 || e.phased) continue;          // phased spectres let shots pass through
-      if (dist(b, e) < (e.type === 'daemon' ? 0.5 : 0.42)) { b.dead = true; hitEnemy(e, i); break; }
+      if (dist(b, e) < (e.type === 'daemon' ? 0.5 : 0.42)) { b.dead = true; hitEnemy(e, i, by); break; }
     }
     if (b.dead) continue;
     for (const em of emines) {                       // shooting an enemy mine destroys it
-      if (Math.hypot(b.gx - em.gx, b.gy - em.gy) < 0.4) { b.dead = true; destroyEnemyMine(em); sfx.cancel(); break; }
+      if (Math.hypot(b.gx - em.gx, b.gy - em.gy) < 0.4) { b.dead = true; destroyEnemyMine(em, true, by); sfx.cancel(); break; }
     }
     if (b.dead) continue;
     for (let i = items.length - 1; i >= 0; i--) {   // shooting a hazard sets it off, from any distance
       const it = items[i];
       if (!ITEMS[it.kind].good && Math.hypot(b.gx - it.gx, b.gy - it.gy) < 0.4) {
         b.dead = true; items.splice(i, 1);
-        if (settings.shotHazards === 'trigger') applyItem(it);           // Options > GAMEPLAY > SHOT HAZARDS
+        if (settings.shotHazards === 'trigger') applyItem(it, by);       // Options > GAMEPLAY > SHOT HAZARDS
         else {
-          addScore(25, sx(it.gx), sy(it.gy) - 12, '#ff8080');
+          addScore(25, sx(it.gx), sy(it.gy) - 12, '#ff8080', by);
           burst(sx(it.gx), sy(it.gy), '#ff4040', 14, 120, 0.4);
           sfx.cancel();
         }
@@ -1869,7 +2130,7 @@ function update(dt) {
       if (c.dead || c.owner !== 'e') continue;
       if (dist(b, c) < 0.32) {
         b.dead = c.dead = true;
-        addScore(25);
+        addScore(25, undefined, undefined, undefined, by);
         burst(sx(b.gx), sy(b.gy), '#ffffff', 8, 100, 0.3);
         sfx.cancel();
         break;
@@ -1877,31 +2138,46 @@ function update(dt) {
     }
   }
 
-  // collisions: enemy shots / bodies vs player
-  for (const em of [...emines]) {
-    if (em.arm > 0 || Math.hypot(em.gx - player.gx, em.gy - player.gy) > 0.4) continue;
-    if (fxOn('shield')) { destroyEnemyMine(em, false); sfx.absorb(); }
-    else if (player.inv <= 0) { destroyEnemyMine(em, false); sfx.boom(); killPlayer(); break; }
+  // friendly fire (co-op, when on in Options > GAMEPLAY or during MISFIRE): shots hit the partner
+  if (ffOn()) {
+    for (const b of bullets) {
+      if (b.dead || b.owner !== 'p') continue;
+      const q = players.find(q => q.id !== b.by && !q.dead && q.inv <= 0 && dist(b, q) < 0.32);
+      if (q) { b.dead = true; friendlyHit(q); }
+    }
   }
-  if (fxOn('shield')) {
-    for (const e of [...enemies]) {            // the shield rams intruders: one hit per touch
-      if (e.warp > 0 || e.phased || (e.bumpCd || 0) > 0 || dist(e, player) >= 0.55) continue;
-      e.bumpCd = SHIELD_RAM_CD;
-      const i = enemies.indexOf(e);
-      if (i >= 0) hitEnemy(e, i);
+
+  // collisions: enemy shots / bodies vs each drone
+  for (const p of players) {
+    if (p.dead || state !== 'play') continue;
+    const shielded = pfxOn(p, 'shield');
+    for (const em of [...emines]) {
+      if (em.arm > 0 || Math.hypot(em.gx - p.gx, em.gy - p.gy) > 0.4) continue;
+      if (shielded) { destroyEnemyMine(em, false); sfx.absorb(); }
+      else if (p.inv <= 0) { destroyEnemyMine(em, false); sfx.boom(); killPlayer(p); break; }
     }
-    for (const b of bullets) {
-      if (!b.dead && b.owner === 'e' && dist(b, player) < 0.55) {
-        b.dead = true; sfx.absorb();
-        burst(sx(b.gx), sy(b.gy), ITEMS.shield.color, 6, 90, 0.3);
+    if (p.dead) continue;
+    if (shielded) {
+      for (const e of [...enemies]) {            // the shield rams intruders: one hit per touch
+        if (e.warp > 0 || e.phased || (e.bumpCd || 0) > 0 || dist(e, p) >= 0.55) continue;
+        e.bumpCd = SHIELD_RAM_CD;
+        const i = enemies.indexOf(e);
+        if (i >= 0) hitEnemy(e, i, p);
       }
-    }
-  } else if (player.inv <= 0) {
-    for (const b of bullets) {
-      if (!b.dead && b.owner === 'e' && dist(b, player) < 0.32) { b.dead = true; killPlayer(); break; }
-    }
-    for (const e of enemies) {
-      if (e.warp <= 0 && !e.phased && dist(e, player) < 0.55) { killPlayer(); break; }
+      for (const b of bullets) {
+        if (!b.dead && b.owner === 'e' && dist(b, p) < 0.55) {
+          b.dead = true; sfx.absorb();
+          burst(sx(b.gx), sy(b.gy), ITEMS.shield.color, 6, 90, 0.3);
+        }
+      }
+    } else if (p.inv <= 0) {
+      for (const b of bullets) {
+        if (!b.dead && b.owner === 'e' && dist(b, p) < 0.32) { b.dead = true; killPlayer(p); break; }
+      }
+      if (p.dead) continue;
+      for (const e of enemies) {
+        if (e.warp <= 0 && !e.phased && dist(e, p) < 0.55) { killPlayer(p); break; }
+      }
     }
   }
   // intruders and their bolts destroy any bonus they touch (hazards are left alone)
@@ -1926,9 +2202,13 @@ function update(dt) {
   if (state === 'play' && wi.spawned >= wi.total && wi.layers === 0 && enemies.length === 0) {
     if (wi.clearT === 0) {
       wi.clearT = 2.0;
-      const bonus = player.ammo * 10 + wave * 200;
-      addScore(bonus);
-      banner = { text: 'BOARD SECURED', sub: 'BONUS ' + bonus, t: 2.0 };
+      // each player still in the game gets their own bonus
+      const parts = players.filter(p => !p.dead || p.lives > 0).map(p => {
+        const bonus = p.ammo * 10 + wave * 200;
+        addScore(bonus, undefined, undefined, undefined, p);
+        return coop ? `P${p.id + 1} ${bonus}` : String(bonus);
+      });
+      banner = { text: 'BOARD SECURED', sub: 'BONUS ' + parts.join(' · '), t: 2.0 };
       bullets = [];
       sfx.clear();
     } else {
@@ -1942,27 +2222,45 @@ function update(dt) {
 function glow(color, blur) { ctx.shadowColor = color; ctx.shadowBlur = blur; }
 function noGlow() { ctx.shadowBlur = 0; }
 
+// '#rrggbb' -> 'rgba(r,g,b,a)'
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+// '#rrggbb' mixed halfway to white (shot cores)
+function lighten(hex) { const n = parseInt(hex.slice(1), 16), m = v => Math.round(v + (255 - v) * 0.6); return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`; }
+// drone body outline (radius about 11, nose pointing right) for icon HEX / DART / DIAMOND / ORB
+function dronePath(g, icon) {
+  g.beginPath();
+  if (icon === 1) { g.moveTo(14, 0); g.lineTo(-9, -10); g.lineTo(-4, 0); g.lineTo(-9, 10); g.closePath(); }
+  else if (icon === 2) { g.moveTo(12, 0); g.lineTo(0, -11); g.lineTo(-12, 0); g.lineTo(0, 11); g.closePath(); }
+  else if (icon === 3) g.arc(0, 0, 10.5, 0, Math.PI * 2);
+  else { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; g.lineTo(Math.cos(a) * 11, Math.sin(a) * 11); } g.closePath(); }
+}
+// small drone outline for the HUD (drones left) and the setup screen
+function drawDroneIcon(look, x, y, r) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(r / 11, r / 11);
+  ctx.strokeStyle = lookColor(look); ctx.lineWidth = 1.5 * 11 / r;
+  dronePath(ctx, look.icon); ctx.stroke();
+  ctx.restore();
+}
+
 function drawPlayer(p, x, y) {
   if (p.inv > 0) {
     if (settings.reduceFlashing) ctx.globalAlpha = 0.45;          // steady ghost instead of blinking
     else if (fl(12) === 0) return;
   }
+  const look = p.look || settings.setup[0], C = lookColor(look);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(ANG[p.face]);
-  glow('#5cf2ff', 14);
-  // outer ring
-  ctx.strokeStyle = '#5cf2ff'; ctx.lineWidth = 2;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = i * Math.PI / 3 + Math.PI / 6;
-    ctx.lineTo(Math.cos(a) * 11, Math.sin(a) * 11);
-  }
-  ctx.closePath(); ctx.stroke();
-  ctx.fillStyle = 'rgba(92,242,255,0.18)'; ctx.fill();
-  // emitter nose
+  glow(C, 14);
+  // outer body in the player's icon and color
+  ctx.strokeStyle = C; ctx.lineWidth = 2;
+  dronePath(ctx, look.icon);
+  ctx.stroke();
+  ctx.fillStyle = rgba(C, 0.18); ctx.fill();
+  if (look.icon === 3) { ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, Math.PI * 2); ctx.globalAlpha *= 0.5; ctx.stroke(); ctx.globalAlpha /= 0.5; }
+  // emitter nose (the dart is all nose)
   ctx.fillStyle = '#e8ffff';
-  ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(7, -4); ctx.lineTo(7, 4); ctx.closePath(); ctx.fill();
+  if (look.icon !== 1) { ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(7, -4); ctx.lineTo(7, 4); ctx.closePath(); ctx.fill(); }
   // core eye
   const pulse = 3 + Math.sin(time * 8) * 0.8;
   ctx.fillStyle = '#ffffff';
@@ -1970,6 +2268,7 @@ function drawPlayer(p, x, y) {
   noGlow();
   ctx.restore();
   ctx.globalAlpha = 1;                        // undo the invulnerability ghost
+  if (coop && state !== 'title') text('P' + (p.id + 1), x, y - 21, 10, C, 'center');
 }
 
 function drawEnemy(e) {
@@ -2127,8 +2426,9 @@ function drawEnemy(e) {
 function drawBullet(b) {
   const x = sx(b.gx), y = sy(b.gy);
   if (b.owner === 'p') {
-    glow('#5cf2ff', 12);
-    ctx.strokeStyle = '#d8ffff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    const C = b.color || '#5cf2ff';
+    glow(C, 12);
+    ctx.strokeStyle = lighten(C); ctx.lineWidth = 3; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x - b.dx * 12, y - b.dy * 12); ctx.lineTo(x + b.dx * 4, y + b.dy * 4); ctx.stroke();
   } else if (b.fast) {                     // daemon bolt: white-hot core, colored tail
     glow(b.color, 12);
@@ -2148,8 +2448,10 @@ function drawBullet(b) {
   noGlow();
 }
 
-function drawCore() {
-  const x = sx(CX), y = sy(CY);
+// solo: the classic cyan core; co-op: each core in its owner's color
+const coreColor = core => coop ? lookColor(players[cores.indexOf(core)].look) : '#5cf2ff';
+function drawCore(core) {
+  const x = sx(core.gx), y = sy(core.gy), C = coreColor(core);
   ctx.save();
   ctx.translate(x, y);
   if (fxOn('lockout')) {
@@ -2160,21 +2462,21 @@ function drawCore() {
     ctx.beginPath(); ctx.arc(0, 0, 15, -Math.PI / 2, -Math.PI / 2 + (fx.lockout / ITEMS.lockout.dur) * Math.PI * 2); ctx.stroke();
   } else if (core.ready) {
     const pulse = 1 + Math.sin(time * 4) * 0.12;
-    glow('#5cf2ff', 20);
-    ctx.strokeStyle = '#5cf2ff'; ctx.lineWidth = 2;
+    glow(C, 20);
+    ctx.strokeStyle = C; ctx.lineWidth = 2;
     ctx.rotate(time * 1.2);
     ctx.strokeRect(-10 * pulse, -10 * pulse, 20 * pulse, 20 * pulse);
     ctx.rotate(-time * 2.4);
-    ctx.strokeStyle = 'rgba(92,242,255,0.5)';
+    ctx.strokeStyle = rgba(C, 0.5);
     ctx.strokeRect(-7, -7, 14, 14);
-    ctx.fillStyle = 'rgba(92,242,255,0.6)';
+    ctx.fillStyle = rgba(C, 0.6);
     ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, Math.PI * 2); ctx.fill();
   } else {
     const k = 1 - core.cd / CORE_CD;
-    ctx.strokeStyle = 'rgba(92,242,255,0.25)'; ctx.lineWidth = 2;
+    ctx.strokeStyle = rgba(C, 0.25); ctx.lineWidth = 2;
     ctx.strokeRect(-10, -10, 20, 20);
-    glow('#5cf2ff', 8);
-    ctx.strokeStyle = 'rgba(92,242,255,0.8)';
+    glow(C, 8);
+    ctx.strokeStyle = rgba(C, 0.8);
     ctx.beginPath(); ctx.arc(0, 0, 14, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke();
   }
   noGlow();
@@ -2247,6 +2549,10 @@ function drawItem(kind, x, y, sc = 1) {
     case 'swarm':   // three intruder dots
       for (const [x, y] of [[0, -4.5], [-4.5, 3.5], [4.5, 3.5]]) { ctx.beginPath(); ctx.arc(x, y, 2.3, 0, Math.PI * 2); ctx.fill(); }
       break;
+    case 'misfire':  // two shots colliding
+      ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(-2, 0); ctx.moveTo(-5, -3); ctx.lineTo(-2, 0); ctx.lineTo(-5, 3);
+      ctx.moveTo(8, 0); ctx.lineTo(2, 0); ctx.moveTo(5, -3); ctx.lineTo(2, 0); ctx.lineTo(5, 3); ctx.stroke();
+      break;
     case 'blackout': // crossed-out eye
       ctx.beginPath(); ctx.ellipse(0, 0, 6, 3.8, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, Math.PI * 2); ctx.fill();
@@ -2303,25 +2609,30 @@ const shade = document.createElement('canvas');
 shade.width = W; shade.height = H;
 function drawBlackout() {
   const g = shade.getContext('2d');
-  const x = sx(player.gx), y = sy(player.gy);
   const fade = Math.min(1, fx.blackout / 0.6);            // eases back in over the last moment
   g.globalCompositeOperation = 'source-over';
   g.clearRect(0, 0, W, H);
   g.fillStyle = `rgba(0,0,0,${0.94 * fade})`;
   g.fillRect(0, OY - 40, W, H - OY + 4);                  // the HUD stays readable
   g.globalCompositeOperation = 'destination-out';
-  const r = g.createRadialGradient(x, y, 34, x, y, 88);
-  r.addColorStop(0, 'rgba(0,0,0,1)'); r.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = r;
-  g.beginPath(); g.arc(x, y, 88, 0, Math.PI * 2); g.fill();
+  for (const p of alivePlayers()) {                       // a pool of light around each drone
+    const x = sx(p.gx), y = sy(p.gy);
+    const r = g.createRadialGradient(x, y, 34, x, y, 88);
+    r.addColorStop(0, 'rgba(0,0,0,1)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = r;
+    g.beginPath(); g.arc(x, y, 88, 0, Math.PI * 2); g.fill();
+  }
   ctx.drawImage(shade, 0, 0);
 }
 
 function drawInitials() {
   overlay(0.85);
-  text('NEW HIGH SCORE!', W / 2, 150, 34, '#ffe14d', 'center', 18);
-  text(String(score), W / 2, 196, 24, '#e8ffff', 'center', 8);
-  text('ENTER YOUR INITIALS', W / 2, 250, 16, '#9fc8e0');
+  text(coop ? 'NEW CO-OP HIGH SCORE!' : 'NEW HIGH SCORE!', W / 2, 150, 34, '#ffe14d', 'center', 18);
+  text(String(coop ? teamScore() : players[0].score), W / 2, 196, 24, '#e8ffff', 'center', 8);
+  if (coop) {
+    const p = players[entry.who[entry.k]];
+    text(`PLAYER ${p.id + 1}: ENTER YOUR INITIALS`, W / 2, 250, 16, lookColor(p.look), 'center', 6);
+  } else text('ENTER YOUR INITIALS', W / 2, 250, 16, '#9fc8e0');
   for (let i = 0; i < 3; i++) {
     const x = W / 2 + (i - 1) * 64, sel = i === entry.pos;
     text(entry.letters[i], x, 316, 52, sel ? '#ffe14d' : '#5cf2ff', 'center', sel ? 16 : 8);
@@ -2336,35 +2647,39 @@ function drawInitials() {
 }
 
 function drawScores() {
-  panel('HIGH SCORES');
-  text('RANK', 130, 96, 12, '#6fa8c8'); text('NAME', 235, 96, 12, '#6fa8c8');
-  text('SCORE', 365, 96, 12, '#6fa8c8'); text('WAVE', 480, 96, 12, '#6fa8c8'); text('MODE', 575, 96, 12, '#6fa8c8');
+  const co = scoresView === 'coop', table = co ? coopScores : scores;
+  panel(co ? 'CO-OP HIGH SCORES' : 'HIGH SCORES');
+  text(co ? '<  SOLO  |  [ CO-OP ]  >' : '<  [ SOLO ]  |  CO-OP  >', W / 2, 80, 12, '#7fa6bf');
+  const nameX = co ? 240 : 235;
+  text('RANK', 130, 104, 12, '#6fa8c8'); text(co ? 'TEAM' : 'NAME', nameX, 104, 12, '#6fa8c8');
+  text('SCORE', 375, 104, 12, '#6fa8c8'); text('WAVE', 480, 104, 12, '#6fa8c8'); text('MODE', 575, 104, 12, '#6fa8c8');
   for (let i = 0; i < MAX_SCORES; i++) {
-    const y = 132 + i * 36, r = scores[i], hl = i === scoreHighlight;
+    const y = 136 + i * 35, r = table[i], hl = i === scoreHighlight;
     if (hl) { ctx.fillStyle = 'rgba(255,225,77,0.1)'; ctx.fillRect(110, y - 15, W - 220, 30); }
     const col = hl ? (fl(4) ? '#ffe14d' : '#ffffff') : i === 0 ? '#ffe14d' : '#9fc8e0';
     text(String(i + 1).padStart(2, '0'), 130, y, 18, col, 'center', hl ? 8 : 0);
-    text(r ? r.i : '...', 235, y, 18, col, 'center', hl ? 8 : 0);
-    text(r ? String(r.s).padStart(7, '0') : '-------', 365, y, 18, col, 'center', hl ? 8 : 0);
+    text(r ? (co ? `${r.a}+${r.b}` : r.i) : (co ? '...+...' : '...'), nameX, y, 18, col, 'center', hl ? 8 : 0);
+    text(r ? String(r.s).padStart(7, '0') : '-------', 375, y, 18, col, 'center', hl ? 8 : 0);
     text(r && r.w ? String(r.w) : '-', 480, y, 18, col, 'center', hl ? 8 : 0);
     text(r && r.m ? r.m : '-', 575, y, 18, col, 'center', hl ? 8 : 0);
   }
-  text('MODE: E / N / H = easy / normal / hard difficulty, 5 = five starting drones', W / 2, H - 70, 11, '#4f7f9c');
+  text('MODE: E / N / H = easy / normal / hard difficulty, 5 = five starting drones' + (co ? ',' : ''), W / 2, H - 82, 11, '#4f7f9c');
+  text((co ? 'F = friendly fire on  ·  ' : '') + 'LEFT/RIGHT: solo / co-op table', W / 2, H - 66, 11, '#4f7f9c');
   if (fl(2) === 0) text({ touch: 'TAP OK TO CONTINUE', pad: 'PRESS A TO CONTINUE', kb: 'PRESS ENTER TO CONTINUE' }[inputMode()], W / 2, H - 42, 14, '#ffe14d', 'center', 8);
 }
 
-function drawStun() {
-  if (!fxOn('stun') || state !== 'play') return;
-  const x = sx(player.gx), y = sy(player.gy);
+function drawStun(p) {
+  if (!pfxOn(p, 'stun') || p.dead || state !== 'play') return;
+  const x = sx(p.gx), y = sy(p.gy);
   ctx.strokeStyle = 'rgba(191,244,255,0.9)'; ctx.lineWidth = 2;
   ctx.strokeRect(x - 14.5, y - 14.5, 29, 29);
   ctx.fillStyle = 'rgba(191,244,255,0.18)'; ctx.fillRect(x - 14, y - 14, 28, 28);
 }
 
-function drawShield() {
-  if (!fxOn('shield') || state !== 'play') return;
-  if (fx.shield < 2 && fl(10)) return;     // flickers before it drops
-  const x = sx(player.gx), y = sy(player.gy), C = ITEMS.shield.color;
+function drawShield(p) {
+  if (!pfxOn(p, 'shield') || p.dead || state !== 'play') return;
+  if (p.fx.shield < 2 && fl(10)) return;   // flickers before it drops
+  const x = sx(p.gx), y = sy(p.gy), C = ITEMS.shield.color;
   ctx.save(); ctx.translate(x, y); ctx.rotate(time * 1.5);
   glow(C, 16);
   ctx.strokeStyle = C; ctx.lineWidth = 2;
@@ -2390,34 +2705,25 @@ function drawHUD() {
   ctx.strokeStyle = 'rgba(0,255,210,0.2)';
   ctx.beginPath(); ctx.moveTo(0, 50.5); ctx.lineTo(W, 50.5); ctx.stroke();
 
-  text('SCORE', 16, 14, 11, '#6fa8c8', 'left');
-  text(String(score).padStart(7, '0'), 16, 32, 18, '#e8ffff', 'left', 8);
-  text('HIGH', 150, 14, 11, '#6fa8c8', 'left');
-  text(String(hi).padStart(7, '0'), 150, 32, 18, '#ffe14d', 'left', 6);
-  text('WAVE', 284, 14, 11, '#6fa8c8', 'left');
-  text(String(wave).padStart(2, '0'), 284, 32, 18, '#ff4dff', 'left', 6);
+  if (coop) drawCoopHUD();
+  else {
+    const p = players[0], C = lookColor(p.look);
+    text('SCORE', 16, 14, 11, '#6fa8c8', 'left');
+    text(String(p.score).padStart(7, '0'), 16, 32, 18, '#e8ffff', 'left', 8);
+    text('HIGH', 150, 14, 11, '#6fa8c8', 'left');
+    text(String(hi).padStart(7, '0'), 150, 32, 18, '#ffe14d', 'left', 6);
+    text('WAVE', 284, 14, 11, '#6fa8c8', 'left');
+    text(String(wave).padStart(2, '0'), 284, 32, 18, '#ff4dff', 'left', 6);
 
-  // lives
-  text('DRONES', 350, 14, 11, '#6fa8c8', 'left');
-  for (let i = 0; i < Math.min(lives, 6); i++) {
-    ctx.save(); ctx.translate(358 + i * 18, 32);
-    ctx.strokeStyle = '#5cf2ff'; ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.PI / 6; ctx.lineTo(Math.cos(a) * 6, Math.sin(a) * 6); }
-    ctx.closePath(); ctx.stroke();
-    ctx.restore();
-  }
+    // lives
+    text('DRONES', 350, 14, 11, '#6fa8c8', 'left');
+    for (let i = 0; i < Math.min(p.lives, 6); i++) drawDroneIcon(p.look, 358 + i * 18, 32, 6);
 
-  // ammo / charge bar
-  const ax = 476, aw = W - ax - 16;
-  const low = player && player.ammo <= 10;
-  if (state !== 'title' && mineStock > 0) text('MINES ' + mineStock, W - 16, 14, 11, ITEMS.mines.color, 'right');
-  text('CHARGE', ax, 14, 11, low && (settings.reduceFlashing || fl(4)) ? '#ff6b6b' : '#6fa8c8', 'left');
-  const ammo = player ? player.ammo : MAX_AMMO;
-  const segW = aw / MAX_AMMO;
-  for (let i = 0; i < MAX_AMMO; i++) {
-    ctx.fillStyle = i < ammo ? (low ? '#ff6b6b' : '#5cf2ff') : 'rgba(92,242,255,0.12)';
-    ctx.fillRect(ax + i * segW, 26, Math.max(1, segW - 1.5), 12);
+    // ammo / charge bar
+    const ax = 476, low = p.ammo <= 10;
+    if (state !== 'title' && p.mineStock > 0) text('MINES ' + p.mineStock, W - 16, 14, 11, ITEMS.mines.color, 'right');
+    text('CHARGE', ax, 14, 11, low && (settings.reduceFlashing || fl(4)) ? '#ff6b6b' : '#6fa8c8', 'left');
+    drawCharge(p, ax, 26, W - ax - 16, 12, C);
   }
 
   // footer
@@ -2428,7 +2734,9 @@ function drawHUD() {
     text(`MAX LV ${maxTier()} ${top.name} · CYCLE ${cycle}`, 120, H - 14, 11, palFor(cycle).enemy[TIERS[maxTier() - 1]], 'left');
   }
   let hint;
-  if (inputMode() === 'touch') {
+  if (coop) {
+    hint = players.map(p => `P${p.id + 1} ${devName(p.dev)}`).join(' · ') + ' · P pause';
+  } else if (inputMode() === 'touch') {
     hint = settings.fireMode === 'omni' ? 'LEFT STICK move · RIGHT STICK fire' : 'LEFT STICK move · FIRE / STRAFE buttons';
   } else if (pad.lastUsed) {
     const f = settings.fireMode === 'omni' ? 'R-STICK/YXAB fire' : 'A/RT fire · LB strafe';
@@ -2437,17 +2745,44 @@ function drawHUD() {
     const f = settings.fireMode === 'omni' ? `${groupName(FIRE_IDS)} fire` : `${actName('fire')} fire · ${actName('strafe')} strafe`;
     hint = `MOVE ${groupName(MOVE_IDS)} · ${f} · P pause · H help`;
   }
-  const active = Object.keys(fx).filter(k => ITEMS[k]);
+  // timed effects: the board's, then each player's own (their timers in the player's color in co-op)
+  const active = Object.keys(fx).filter(k => ITEMS[k]).map(k => ({ k, t: fx[k], col: ITEMS[k].color }));
+  for (const p of players) for (const k in p.fx) if (ITEMS[k]) active.push({ k, t: p.fx[k], col: coop ? lookColor(p.look) : ITEMS[k].color });
   if (state === 'play' && active.length) {
     let x = W - 22;
-    for (const k of active.sort((a, b) => ITEMS[b].good - ITEMS[a].good).reverse()) {
-      const secs = Math.ceil(fx[k]) + 's';
-      text(secs, x, H - 14, 11, ITEMS[k].color, 'right');
+    for (const { k, t, col } of active.sort((a, b) => ITEMS[b.k].good - ITEMS[a.k].good).reverse()) {
+      const secs = Math.ceil(t) + 's';
+      text(secs, x, H - 14, 11, col, 'right');
       drawItem(k, x - secs.length * 7 - 10, H - 14, 0.55);
       x -= secs.length * 7 + 30;
     }
   } else {
     text(hint, W - 16, H - 14, 11, '#4f7f9c', 'right');
+  }
+}
+
+function drawCharge(p, x, y, w, h, C) {
+  const low = p.ammo <= 10, segW = w / MAX_AMMO;
+  for (let i = 0; i < MAX_AMMO; i++) {
+    ctx.fillStyle = i < p.ammo ? (low ? '#ff6b6b' : C) : rgba(C, 0.12);
+    ctx.fillRect(x + i * segW, y, Math.max(1, segW - 1.5), h);
+  }
+}
+// co-op HUD: player 1 on the left, player 2 on the right (mirrored), HIGH and WAVE in the middle
+function drawCoopHUD() {
+  text('HIGH', W / 2 - 42, 14, 11, '#6fa8c8');
+  text(String(coopHi).padStart(7, '0'), W / 2 - 42, 33, 16, '#ffe14d', 'center', 6);
+  text('WAVE', W / 2 + 50, 14, 11, '#6fa8c8');
+  text(String(wave).padStart(2, '0'), W / 2 + 50, 33, 16, '#ff4dff', 'center', 6);
+  for (const p of players) {
+    const L = p.id === 0, C = lookColor(p.look), al = L ? 'left' : 'right';
+    const at = dx => L ? 14 + dx : W - 14 - dx;            // mirrored x positions
+    text('P' + (p.id + 1), at(0), 14, 12, C, al, 6);
+    for (let i = 0; i < Math.min(p.lives, 6); i++) drawDroneIcon(p.look, at(34 + i * 15), 14, 5);
+    if (p.mineStock > 0) text('MINES ' + p.mineStock, at(232), 14, 11, ITEMS.mines.color, L ? 'right' : 'left');
+    text(String(p.score).padStart(7, '0'), at(0), 34, 16, '#e8ffff', al, 6);
+    if (p.dead) text(p.lives > 0 ? 'RESPAWNING' : 'OUT', at(158), 34, 12, '#ff6b6b');
+    else drawCharge(p, L ? 14 + 84 : W - 14 - 84 - 148, 29, 148, 10, C);
   }
 }
 
@@ -2469,8 +2804,8 @@ function drawTitle() {
   let ly = 218;
   const types = [...TIERS, 'shard', 'layer'];
   const lx = i => W / 2 + (i - 3.5) * 84;
-  drawPlayer({ face: 'right', inv: 0 }, lx(0), ly);
-  text('YOU', lx(0), ly + 26, 11, '#5cf2ff');
+  drawPlayer({ face: 'right', inv: 0, look: settings.setup[0] }, lx(0), ly);
+  text('YOU', lx(0), ly + 26, 11, lookColor(settings.setup[0]));
   types.forEach((k, i) => {
     const T = ETYPES[k];
     drawEnemyAt(k, lx(i + 1), ly, i + 1);
@@ -2491,23 +2826,23 @@ function drawTitle() {
       text(I.tag, x, y + 31, 9, '#7fa6bf');
     });
   };
-  block(GOOD_ITEMS, 192, Math.ceil(GOOD_ITEMS.length / 2), 82, '- BONUSES -', '#7fffb0');
-  block(BAD_ITEMS, 516, Math.ceil(BAD_ITEMS.length / 2), 84, '- HAZARDS: avoid them -', '#ff6b6b');
+  block(GOOD_ITEMS, 176, Math.ceil(GOOD_ITEMS.length / 2), 78, '- BONUSES -', '#7fffb0');
+  block(BAD_ITEMS, 506, Math.ceil(BAD_ITEMS.length / 2), 68, '- HAZARDS: avoid them -', '#ff6b6b');
 
   const omni = settings.fireMode === 'omni';
   const cy = 446;
   if (inputMode() === 'touch') {
     text('MOVE: LEFT STICK   ·   ' + (omni ? 'FIRE: RIGHT STICK' : 'FIRE + STRAFE buttons') + '   ·   MINE button', W / 2, cy, 13, '#9fc8e0');
-    text('?  HOW TO PLAY        \u2699  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
+    text('?  HOW TO PLAY     \u2699  OPTIONS     2P  TWO PLAYERS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
   } else if (pad.lastUsed) {
     text('MOVE: D-PAD / LEFT STICK   ·   ' + (omni ? 'FIRE: RIGHT STICK or Y X A B   ·   MINE: RB' : 'FIRE: A / RT  ·  STRAFE: LB  ·  MINE: X'), W / 2, cy, 13, '#9fc8e0');
-    text('Y  HOW TO PLAY        X  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
+    text('Y  HOW TO PLAY     X  OPTIONS     B  TWO PLAYERS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
   } else {
     text(`MOVE: ${groupName(MOVE_IDS)}   ·   ` + (omni ? `FIRE: ${groupName(FIRE_IDS)}` : `FIRE: ${actName('fire')}  ·  STRAFE: ${actName('strafe')}`) + `   ·   MINE: ${actName('mine')}`, W / 2, cy, 13, '#9fc8e0');
-    text('H  HOW TO PLAY        O  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
+    text('H  HOW TO PLAY     O  OPTIONS     2  TWO PLAYERS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
   }
   if (fl(2) === 0) text({ touch: 'TAP TO START', pad: 'PRESS START', kb: 'PRESS ENTER' }[inputMode()], W / 2, cy + 66, 22, '#ffe14d', 'center', 12);
-  if (pad.connected) text('CONTROLLER READY', W / 2, cy + 92, 11, '#5cf2ff');
+  if (pad.connected) text(pad.count > 1 ? `${pad.count} CONTROLLERS READY` : 'CONTROLLER READY', W / 2, cy + 92, 11, '#5cf2ff');
   text('\u00a9 2026 GALEN JOHNSON \u00b7 MIT LICENSE', W / 2, H - 34, 10, '#4f7f9c');
 }
 
@@ -2559,7 +2894,7 @@ function drawHelp() {
       drawItem(k, L + 30, y + 4, 0.7);
       text(I.name.padEnd(8), L + 52, y + 4, 12, I.color, 'left');
       text(I.info, L + 130, y + 4, 11, '#9fc8e0', 'left');
-      y += 20;
+      y += 19;
     });
     head('BONUSES');
     list(GOOD_ITEMS);
@@ -2570,6 +2905,30 @@ function drawHelp() {
     line('Pickups appear at junctions and vanish after 8 s. Intruders and their bolts');
     line('destroy bonuses; shooting a hazard sets it off (your shots pass over bonuses).');
     line('Timed effects show in the bottom-right corner and end if you lose a drone.');
+  } else if (helpPage === 3) {
+    head('TWO PLAYERS (CO-OP)');
+    line('Press 2 on the title screen (gamepad B, touch 2P) to set up a co-op game.');
+    line('Each player picks controls: KEYBOARD, a GAMEPAD, or the COMPUTER, plus a');
+    line('drone icon and color. Only one player can use the keyboard. On a touch');
+    line('screen player 1 plays by TOUCH and player 2 uses a gamepad or the computer.');
+    y += 8;
+    head('SHARED BOARD, SEPARATE SCORES');
+    line('Each player has their own score, drones, charge and mines. Points go to');
+    line('whoever made the hit. Each player starts and respawns at their own core,');
+    line('and either core recharges either drone. A lost drone comes back after 2 s');
+    line('while that player has drones; the game ends when both players are out.');
+    line('Intruders hunt and shoot at the nearest drone.');
+    y += 8;
+    head('PICKUPS WITH TWO PLAYERS');
+    line('Shield, Rapid, Twin, Mines, Data, 1UP, Drain, Slug and Stun affect only the');
+    line('player who took them. Freeze, EMP, Frenzy, Lockout (both cores), Swarm,');
+    line('Blackout (a light around each drone) and Barrier affect the whole board.');
+    y += 8;
+    head('FRIENDLY FIRE');
+    line('Options > GAMEPLAY > FRIENDLY FIRE lets your shots hit your partner, with');
+    line('FRIENDLY FIRE EFFECT set to KILL (default) or STUN (frozen 1 s). A shield');
+    line('blocks friendly hits. The MISFIRE hazard turns friendly fire on for 5 s.');
+    line('Co-op scores go in their own table: team score and both sets of initials.');
   } else {
     head('INTRUDERS');
     const rows = [
@@ -2611,8 +2970,20 @@ function drawHelp() {
   if (fl(2) === 0) text(tm ? 'OK / BACK TO RETURN' : 'ESC / H / ENTER TO RETURN', W / 2, H - 42, 14, '#ffe14d', 'center', 8);
 }
 
-function drawOptions() { drawMenuList('OPTIONS', OPTIONS, optIdx, 100, 52); }
-function drawGameplay() { drawMenuList('GAMEPLAY', GAMEPLAY, gpIdx, 94, 44); }
+function drawOptions() {
+  drawMenuList('OPTIONS', OPTIONS, optIdx, 96, 48);
+  const i = OPTIONS.findIndex(o => o.label === 'DRONE ICON');      // preview beside the choice
+  drawPlayer({ face: 'right', inv: 0, look: settings.setup[0] }, 466, 96 + i * 48);
+}
+function drawGameplay() { drawMenuList('GAMEPLAY', GAMEPLAY, gpIdx, 90, 38); }
+function drawSetup() {
+  drawMenuList('TWO PLAYERS', SETUP, setupIdx, 96, 44);
+  for (const i of [0, 1]) {                       // preview each player's drone beside their rows
+    const su = settings.setup[i], y = 96 + (i * 3 + 1) * 44;
+    drawPlayer({ face: 'right', inv: 0, look: su }, 466, y + 2);
+  }
+  if (setupMsg && fl(3) === 0) text(setupMsg, W / 2, H - 82, 13, '#ff6b6b', 'center', 6);
+}
 function drawMenuList(title, list, idx, top, step) {
   panel(title);
   list.forEach((o, i) => {
@@ -2629,10 +3000,10 @@ function drawMenuList(title, list, idx, top, step) {
       text('BACK', W / 2, y + 6, 18, sel ? '#ffe14d' : '#7fa6bf', 'center', sel ? 8 : 0);
       return;
     }
-    const big = step >= 50 ? 18 : 16;
+    const big = step >= 50 ? 18 : step >= 44 ? 16 : 15;
     text(o.label, 84, y, big, sel ? '#ffffff' : '#7fa6bf', 'left');
     text(o.value(), W - 84, y, big, sel ? '#ffe14d' : '#9fc8e0', 'right', sel ? 8 : 0);
-    text(o.desc(), 84, y + (step >= 50 ? 22 : 18), 12, '#6f93ab', 'left');
+    text(o.desc(), 84, y + (step >= 50 ? 22 : step >= 44 ? 18 : 15), step >= 44 ? 12 : 11, '#6f93ab', 'left');
   });
   text('UP/DOWN select  ·  LEFT/RIGHT/ENTER change  ·  ESC back', W / 2, H - 60, 13, '#7fa6bf');
   text('Settings are saved automatically.', W / 2, H - 40, 12, '#4f7f9c');
@@ -2703,15 +3074,14 @@ function render() {
   }
 
   if (state !== 'title') {
-    drawCore();
+    for (const c of cores) drawCore(c);
     drawItems();
     drawMines();
     drawEnemyMines();
     for (const e of enemies) drawEnemy(e);
     for (const b of bullets) drawBullet(b);
-    if (state === 'play') drawPlayer(player, sx(player.gx), sy(player.gy));
-    drawShield();
-    drawStun();
+    if (state === 'play') for (const p of alivePlayers()) drawPlayer(p, sx(p.gx), sy(p.gy));
+    for (const p of players) { drawShield(p); drawStun(p); }
     for (const r of rings) {
       ctx.globalAlpha = Math.max(0, r.t / 0.6);
       glow(r.color, 16); ctx.strokeStyle = r.color; ctx.lineWidth = 4;
@@ -2764,8 +3134,10 @@ function render() {
   if (state === 'gameover') {
     overlay(0.75);
     text('SYSTEM COMPROMISED', W / 2, H / 2 - 92, 36, '#ff3b5c', 'center', 20);
-    text('FINAL SCORE ' + score, W / 2, H / 2 - 46, 20, '#e8ffff', 'center', 8);
-    if (score >= hi && score > 0) text('NEW HIGH SCORE!', W / 2, H / 2 - 18, 16, '#ffe14d', 'center', 10);
+    const fin = coop ? teamScore() : players[0].score;
+    text((coop ? 'TEAM SCORE ' : 'FINAL SCORE ') + fin, W / 2, H / 2 - 46, 20, '#e8ffff', 'center', 8);
+    if (coop) text(players.map(p => `P${p.id + 1} ${p.score}`).join('   ·   '), W / 2, H / 2 - 22, 13, '#9fc8e0');
+    else if (fin >= hi && fin > 0) text('NEW HIGH SCORE!', W / 2, H / 2 - 18, 16, '#ffe14d', 'center', 10);
     const ready = time >= goReadyAt;
     GO_CHOICES.forEach((c, i) => {
       const y = H / 2 + 26 + i * 38, sel = i === goIdx;
@@ -2780,8 +3152,8 @@ function render() {
       ctx.globalAlpha = 1;
     });
     const what = [
-      `Replay wave ${wave} (cycle ${cycle}) with 3 drones. Score resets to 0.`,
-      'Start a new game from wave 1.',
+      `Replay wave ${wave} (cycle ${cycle}) with ${settings.startDrones} drones${coop ? ' each' : ''}. Score resets to 0.`,
+      coop ? 'Start a new co-op game from wave 1.' : 'Start a new game from wave 1.',
       'Return to the title screen.',
     ][goIdx];
     text(what, W / 2, H / 2 + 140, 13, '#e8ffff');
@@ -2796,6 +3168,7 @@ function render() {
   if (menu === 'help') drawHelp();
   if (menu === 'options') drawOptions();
   if (menu === 'gameplay') drawGameplay();
+  if (menu === 'setup') drawSetup();
   if (menu === 'keys') drawKeys();
   if (state === 'initials') drawInitials();
   if (menu === 'scores') drawScores();
@@ -2817,10 +3190,8 @@ function frame(now) {
   if (state === 'title' && !menu) {
     if ((titleIdle += dt) >= DEMO_IDLE && settings.demoMode) startDemo();
   } else if (!demo) titleIdle = 0;
-  if (demo && !paused) {
-    demoPilot();
-    if ((demoT -= dt) <= 0) endDemo(true);
-  }
+  if (state === 'play' && !paused && !menu) for (const p of players) if (p.dev === 'cpu' && !p.dead) demoPilot(p);
+  if (demo && !paused && (demoT -= dt) <= 0) endDemo(true);
   if (menu === 'scores' && menuT > 0 && (menuT -= dt) <= 0) {   // attract-mode table closes by itself
     menu = null; titleIdle = 0;
   }
@@ -2830,7 +3201,7 @@ function frame(now) {
   render();
   requestAnimationFrame(frame);
 }
-resetPlayer();
+toTitle();
 requestAnimationFrame(frame);
 </script>
 </body>

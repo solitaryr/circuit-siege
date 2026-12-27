@@ -168,7 +168,7 @@ class PickupTests(unittest.TestCase):
         g.wave_info.layers = 0
         g.item_timer = 1e9
         for kind in ('drain', 'slug', 'frenzy', 'lockout', 'swarm', 'blackout'):
-            g.enemies, g.bullets, g.fx = [], [], {}
+            g.enemies, g.bullets, g.fx, g.player.fx = [], [], {}, {}
             g.player.gx, g.player.gy, g.player.ammo, g.player.fire_cd = 2.0, float(CY), 30, 0
             g.items = [Obj(kind=kind, gx=6, gy=CY, t=8.0)]          # four cells away
             g.fire_tap, g.fire_tap_t = 'right', 0.3
@@ -178,8 +178,8 @@ class PickupTests(unittest.TestCase):
                 self.assertEqual(g.player.ammo, 14, kind)            # 30 - 1 shot = 29, halved
             elif kind == 'swarm':
                 self.assertEqual([e.type for e in g.enemies], ['glitch', 'glitch'], kind)
-            else:
-                self.assertIn(kind, g.fx, kind)
+            else:                                                     # SLUG is the shooter's own effect
+                self.assertIn(kind, g.player.fx if kind == 'slug' else g.fx, kind)
 
     def test_intruders_and_their_bolts_destroy_bonuses_but_not_hazards(self):
         g = self.g
@@ -210,9 +210,10 @@ class PickupTests(unittest.TestCase):
         g = self.g
         give(g, 'shield')
         give(g, 'slug')
-        del g.fx['shield']
+        give(g, 'frenzy')
+        del g.player.fx['shield']
         g.kill_player()
-        self.assertEqual(g.fx, {})
+        self.assertEqual((g.fx, g.player.fx), ({}, {}))
 
 
 if __name__ == '__main__':
