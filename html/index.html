@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-yVhL2H6g3c/q2AHPvDCG3bVWsSB9nfrhzLVEZVZXgcw='; style-src 'sha256-aZZ/Cd1ITVP7d2IMdrBO4ddvi3ZJKnRP0VPHNzw0uPA='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6Eby9/BDgspg9ZwAZ6xXX8ai12uP48ilx3D9AmQdbqk='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -47,6 +47,9 @@
     bottom: calc(3vh + env(safe-area-inset-bottom) + var(--s) * 0.08); }
   #touch .small { width: calc(var(--s) * 0.42); height: calc(var(--s) * 0.42);
     right: calc(3vw + env(safe-area-inset-right) + var(--s) * 0.62); bottom: calc(3vh + env(safe-area-inset-bottom) + var(--s) * 0.52); }
+  #touch .minebtn { width: calc(var(--s) * 0.42); height: calc(var(--s) * 0.42); font-size: 11px;
+    right: calc(3vw + env(safe-area-inset-right) + var(--s) * 0.29); bottom: calc(3vh + env(safe-area-inset-bottom) + var(--s) + 22px);
+    border-color: rgba(182, 255, 77, 0.6); background: rgba(182, 255, 77, 0.1); color: #b6ff4d; }
   #bfire, #bok { border-color: rgba(255, 225, 77, 0.6); background: rgba(255, 225, 77, 0.1); color: #ffe14d; }
   #touch .btn.on { background: rgba(255, 255, 255, 0.25); }
   #touch .hide { display: none !important; }
@@ -60,6 +63,7 @@
   @media (orientation: portrait) {
     body.touch { align-items: flex-start; padding-top: calc(6px + env(safe-area-inset-top)); box-sizing: border-box; }
     #tbar { top: auto; right: 50%; transform: translateX(50%); bottom: calc(3vh + env(safe-area-inset-bottom) + var(--s) + 26px); }
+    #touch .minebtn { bottom: calc(3vh + env(safe-area-inset-bottom) + var(--s) + 78px); }   /* above the top bar */
   }
 </style>
 </head>
@@ -78,6 +82,7 @@
   <div id="bstrafe" class="btn small">STRAFE</div>
   <div id="bok" class="btn big">OK</div>
   <div id="bback" class="btn small">BACK</div>
+  <div id="bmine" class="btn minebtn hide">MINE</div>
 </div>
 <script>
 "use strict";
@@ -213,6 +218,8 @@ const sfx = {
   die:     () => { noise(0.9, 0.3, 1500); tone(400, 0.9, 'sawtooth', 0.06, 40); },
   recharge:() => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.12, 'triangle', 0.06, null, i * 0.06)),
   packet:  () => [880, 1320, 1760].forEach((f, i) => tone(f, 0.08, 'square', 0.04, null, i * 0.05)),
+  drop:    () => tone(520, 0.09, 'square', 0.04, 260),
+  boom:    () => { noise(0.55, 0.3, 1200); tone(130, 0.5, 'sawtooth', 0.07, 40); },
   power:   () => [523, 784, 1046, 1568].forEach((f, i) => tone(f, 0.1, 'triangle', 0.06, null, i * 0.05)),
   malus:   () => { tone(400, 0.35, 'sawtooth', 0.06, 90); tone(415, 0.35, 'square', 0.03, 95, 0.04); },
   emp:     () => { noise(0.6, 0.25, 4000); tone(1600, 0.5, 'sine', 0.07, 60); },
@@ -232,11 +239,12 @@ const ACTIONS = [
   { id: 'fireUp', label: 'FIRE UP' },      { id: 'fireDown', label: 'FIRE DOWN' },
   { id: 'fireLeft', label: 'FIRE LEFT' },  { id: 'fireRight', label: 'FIRE RIGHT' },
   { id: 'fire', label: 'FIRE FORWARD' },   { id: 'strafe', label: 'STRAFE' },
+  { id: 'mine', label: 'DROP MINE' },
 ];
 const DEFAULT_KEYS = {
   up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
   fireUp: ['KeyI', null], fireDown: ['KeyK', null], fireLeft: ['KeyJ', null], fireRight: ['KeyL', null],
-  fire: ['Space', null], strafe: ['ShiftLeft', 'ShiftRight'],
+  fire: ['Space', null], strafe: ['ShiftLeft', 'ShiftRight'], mine: ['KeyE', null],
 };
 // keys that keep their fixed meaning and cannot be assigned
 const RESERVED = new Set(['Escape', 'Enter', 'NumpadEnter', 'KeyP', 'KeyH', 'KeyO', 'KeyM', 'KeyN',
@@ -265,6 +273,10 @@ const settings = { fireMode: 'omni', sound: true, music: 2, keys: cloneKeys(DEFA
     if (!Object.prototype.hasOwnProperty.call(keys, a) || !Array.isArray(keys[a])) continue;
     settings.keys[a] = [0, 1].map(i => validCode(keys[a][i]) ? keys[a][i] : null);
   }
+  // a key can only do one thing: if a newer default (e.g. DROP MINE = E) collides with a saved
+  // binding, the earlier action in the list keeps the key
+  const seen = new Set();
+  for (const { id } of ACTIONS) settings.keys[id] = settings.keys[id].map(c => (c && !seen.has(c)) ? (seen.add(c), c) : null);
 })();
 muted = !settings.sound;
 
@@ -605,6 +617,8 @@ const GO_CHOICES = ['CONTINUE', 'RESTART', 'TITLE SCREEN'];
 const DEMO_IDLE = 25, DEMO_LENGTH = 60;
 let demo = false, demoT = 0, titleIdle = 0;
 const ai = { move: null, fire: null };
+const DEMO_BONUS_PULL = 12;   // how strongly the pilot is drawn to bonuses (danger weighs about -10)
+const DEMO_BONUS_STEER = 4;   // ...plus this much per lane-cell of distance to the nearest bonus
 
 function startDemo() {
   newGame();
@@ -646,9 +660,17 @@ function demoScoreNode(gx, gy) {
     if (Math.abs(b.gy - gy) < 0.15 && Math.sign(gx - b.gx) === b.dx && Math.abs(gx - b.gx) < 4) s -= 6;
     if (Math.abs(b.gx - gx) < 0.15 && Math.sign(gy - b.gy) === b.dy && Math.abs(gy - b.gy) < 4) s -= 6;
   }
+  let nearest = Infinity;
   for (const it of items) {
     const d = Math.hypot(it.gx - gx, it.gy - gy);
-    if (ITEMS[it.kind].good) s += 4 / (1 + d); else if (d < 0.5) s -= 8;
+    if (ITEMS[it.kind].good) {
+      s += DEMO_BONUS_PULL / (1 + d);
+      nearest = Math.min(nearest, Math.abs(it.gx - gx) + Math.abs(it.gy - gy));   // distance along the lanes
+    } else if (d < 0.5) s -= 8;
+  }
+  if (nearest < Infinity) s -= DEMO_BONUS_STEER * nearest;                         // steady pull toward the nearest bonus
+  for (const m of emines) {
+    if (Math.hypot(m.gx - gx, m.gy - gy) < 0.5) s -= 12;
   }
   if (player.ammo < 10 && core.ready && !fxOn('lockout')) s += 8 / (1 + Math.hypot(CX - gx, CY - gy));
   return s - 0.15 * (Math.abs(gx - CX) + Math.abs(gy - CY)) + Math.random() * 0.6;
@@ -665,7 +687,9 @@ function demoPilot() {
     if (d && b.dx === -DIRS[d][0] && b.dy === -DIRS[d][1]) consider(b, d);
   }
   for (const it of items) if (!ITEMS[it.kind].good) consider(it, laneTo(p, it));
+  for (const m of emines) consider(m, laneTo(p, m));
   ai.fire = best;
+  if (mineStock > 0 && atNode(p) && enemies.some(e => e.warp <= 0 && !e.phased && dist(p, e) < 2.2)) dropMine();
   // move: pick the best neighbouring junction; between junctions, back off from head-on threats
   if (atNode(p) || !p.dir) {
     const gx = Math.round(p.gx), gy = Math.round(p.gy);
@@ -686,6 +710,7 @@ function demoPilot() {
 
 function toTitle() {
   state = 'title'; paused = false; menu = null;
+  mines = []; mineStock = 0; emines = [];
   cycle = 1; boardFade = null;
   enemies = []; bullets = []; particles = []; floaters = []; items = []; fx = {}; rings = []; banner = null;
   resetPlayer();
@@ -711,6 +736,7 @@ function handleKeyDown(code, repeat = false) {
     if (FIRE_ACT[act]) { pushKey(fireDirs, FIRE_ACT[act]); fireTap = FIRE_ACT[act]; fireTapT = TAP_MEMORY; }
     if (act === 'fire') { fireHeld = true; fireTap = 'face'; fireTapT = TAP_MEMORY; }
     if (act === 'strafe') shiftHeld = true;
+    if (act === 'mine' && !repeat) dropMine();
   }
   if (repeat) return;
   if (code === 'Enter' && state === 'title') newGame();
@@ -802,6 +828,7 @@ function pollGamepad(dt) {
     if (settings.fireMode === 'omni') pad.fire = rstick || face;
     else pad.fireBtn = now.a || now.rb || now.rt;
     pad.strafe = now.lb || now.lt;
+    if (settings.fireMode === 'omni' ? (pressed('rb') || pressed('lb')) : pressed('x')) dropMine();
     pad.navDir = null;
     if (pressed('start')) handleKeyDown('KeyP');
     if (pressed('back')) handleKeyDown('KeyO');
@@ -901,6 +928,7 @@ makeStick($('lstick'), d => { touch.move = d; });
 makeStick($('rstick'), d => { touch.fire = d; });
 holdButton($('bfire'), v => { touch.fireBtn = v; });
 holdButton($('bstrafe'), v => { touch.strafe = v; });
+tapButton($('bmine'), () => dropMine());
 tapButton($('bok'), () => handleKeyDown(paused && !menu ? 'KeyP' : 'Enter'));   // OK also resumes from pause
 tapButton($('bback'), () => handleKeyDown('Escape'));
 for (const b of document.querySelectorAll('#tbar button[data-k]')) tapButton(b, () => handleKeyDown(b.dataset.k));
@@ -932,6 +960,12 @@ function updateTouch(dt) {
     $('bback').classList.toggle('hide', ui !== 'menu');
     if (ui === 'menu') { touch.fire = null; touch.fireBtn = touch.strafe = false; }
   }
+  const mineUi = inGame && mineStock > 0 ? 'MINE \u00d7' + mineStock : '';
+  if (mineUi !== touch.mineUi) {
+    touch.mineUi = mineUi;
+    $('bmine').classList.toggle('hide', !mineUi);
+    $('bmine').textContent = mineUi;
+  }
   if (!inGame && (menu || state === 'gameover') && !(menu === 'keys' && capturing)) {
     const mv = touch.move;
     if (mv) {
@@ -950,16 +984,16 @@ const inputMode = () => touch.lastUsed ? 'touch' : pad.lastUsed ? 'pad' : 'kb';
 // in the palette of its own cycle, so its colors tell you how many hits it takes.
 const PALETTES = [
   { name: 'NEON',        bg: '#040912', trace: '0,255,210',  chipTop: '#0f2238', chipBot: '#091626', chipLine: '60,140,200', label: '120,180,230',
-    enemy: { glitch: '#ff3b5c', alt: 'rgba(0,200,255,0.5)', corruptor: '#ff4dff', spectre: '#3dff8a', sentinel: '#9d7bff', daemon: '#f4f4ff', shard: '#ffa630' },
+    enemy: { glitch: '#ff3b5c', alt: 'rgba(0,200,255,0.5)', corruptor: '#ff4dff', spectre: '#3dff8a', sentinel: '#9d7bff', daemon: '#f4f4ff', shard: '#ffa630', layer: '#ff8f5a' },
     eye: '#ff2d55', bolt: '#ff8aa0' },
   { name: 'INFERNO',     bg: '#0d0503', trace: '255,120,40', chipTop: '#2a1208', chipBot: '#180904', chipLine: '200,90,40',  label: '230,150,110',
-    enemy: { glitch: '#ffd23d', alt: 'rgba(255,40,0,0.55)', corruptor: '#ff6a1a', spectre: '#ff3b3b', sentinel: '#ff8fd0', daemon: '#fff2d0', shard: '#ffe9a8' },
+    enemy: { glitch: '#ffd23d', alt: 'rgba(255,40,0,0.55)', corruptor: '#ff6a1a', spectre: '#ff3b3b', sentinel: '#ff8fd0', daemon: '#fff2d0', shard: '#ffe9a8', layer: '#9dff6a' },
     eye: '#00e0ff', bolt: '#ffe08a' },
   { name: 'TOXIC',       bg: '#030a03', trace: '140,255,60', chipTop: '#0f2410', chipBot: '#081408', chipLine: '80,180,60',  label: '150,220,120',
-    enemy: { glitch: '#c6ff3d', alt: 'rgba(255,0,180,0.5)', corruptor: '#3dffc0', spectre: '#f0ff8a', sentinel: '#ffc23d', daemon: '#ffffff', shard: '#7dff3d' },
+    enemy: { glitch: '#c6ff3d', alt: 'rgba(255,0,180,0.5)', corruptor: '#3dffc0', spectre: '#f0ff8a', sentinel: '#ffc23d', daemon: '#ffffff', shard: '#7dff3d', layer: '#ff7ae0' },
     eye: '#ff3df0', bolt: '#e6ff9a' },
   { name: 'ULTRAVIOLET', bg: '#07030f', trace: '190,90,255', chipTop: '#1c0f33', chipBot: '#0f0820', chipLine: '140,80,220', label: '190,150,240',
-    enemy: { glitch: '#ff5cf0', alt: 'rgba(80,255,200,0.5)', corruptor: '#8f6bff', spectre: '#5cc8ff', sentinel: '#ffb35c', daemon: '#ffffff', shard: '#ff9ef5' },
+    enemy: { glitch: '#ff5cf0', alt: 'rgba(80,255,200,0.5)', corruptor: '#8f6bff', spectre: '#5cc8ff', sentinel: '#ffb35c', daemon: '#ffffff', shard: '#ff9ef5', layer: '#7dffb0' },
     eye: '#ffe14d', bolt: '#f0b0ff' },
 ];
 const palFor = c => PALETTES[(Math.max(1, c) - 1) % PALETTES.length];
@@ -1065,6 +1099,7 @@ let waveInfo = null, banner = null, shake = 0, time = 0, deathTimer = 0;
 
 function newGame() {
   score = 0; lives = 3; nextLife = 10000;
+  mines = []; mineStock = 0; emines = [];
   cycle = 1; boardFade = null;
   enemies = []; bullets = []; particles = []; floaters = [];
   core = { ready: true, cd: 0 }; items = []; itemTimer = 8; fx = {}; rings = [];
@@ -1079,6 +1114,7 @@ function newGame() {
 function continueGame() {
   const w = wave;
   score = 0; lives = 3; nextLife = 10000;
+  mines = []; mineStock = 0; emines = [];
   boardFade = null;
   enemies = []; bullets = []; particles = []; floaters = [];
   core = { ready: true, cd: 0 }; items = []; itemTimer = 8; fx = {}; rings = [];
@@ -1107,8 +1143,10 @@ function startWave(n) {
     timer: 2.0,
     maxAlive: Math.min(3 + Math.floor(n / 2), 8),
     queue: [],                       // replacements waiting to warp in
+    layers: n >= 2 ? 1 : 0,          // mine layers still to warp in this wave
     clearT: 0,
   };
+  emines = [];
   const cap = maxTier();
   const sub = n === 1 ? 'DEFEND THE BOARD'
     : cap === 1 ? `CYCLE ${c} · INTRUDERS TAKE ${c} HITS`
@@ -1149,6 +1187,8 @@ const ETYPES = {
   daemon:    { tier: 4, name: 'DAEMON',    pts: 400, fire: true,  speed: 1.6,  chase: 0.3,  fireMul: 0.45, boltMul: 1.3 },
   corruptor: { tier: 5, name: 'CORRUPTOR', pts: 650, fire: true,  speed: 1.35, chase: 0.15, fireMul: 0.55 },
   shard:     { tier: 0, name: 'SHARD',     pts: 50,  fire: false, speed: 1,    chase: 0,    fireMul: 1 },
+  // outside the ladder: one per wave from wave 2, always one hit, fixed 50 points, lays mines
+  layer:     { tier: 0, name: 'MINE LAYER', pts: 50, fire: false, speed: 1.1,  chase: 0.1,  fireMul: 1 },
 };
 const HIT_PTS = 10;                               // points for a hit that doesn't destroy
 const SPECTRE_SOLID = 2.0, SPECTRE_CYCLE = 3.2;   // solid for 2s, phased for 1.2s
@@ -1230,7 +1270,7 @@ function hitEnemy(e, idx) {
     sfx.clank();
     return;
   }
-  const pts = t.pts * (e.cycle || 1);
+  const pts = e.type === 'layer' ? t.pts : t.pts * (e.cycle || 1);   // the layer is always worth 50
   addScore(pts, x, y - 10, col);
   const big = e.type === 'daemon';
   burst(x, y, col, big ? 40 : 22, big ? 260 : 200, big ? 0.9 : 0.6);
@@ -1273,6 +1313,7 @@ const ITEMS = {
   freeze:  { name: 'FREEZE',  good: true,  color: '#bff4ff', weight: 8,  dur: 4,  tag: '4 SEC',    info: 'Intruders and their bolts freeze solid.' },
   emp:     { name: 'EMP',     good: true,  color: '#c38bff', weight: 7,           tag: 'HIT ALL',  info: 'Wipes all enemy bolts and hits every intruder.' },
   twin:    { name: 'TWIN',    good: true,  color: '#ff8ad8', weight: 10, dur: 8,  tag: '8 SEC',    info: 'Every shot also fires backwards, like a Sentinel.' },
+  mines:   { name: 'MINES',   good: true,  color: '#b6ff4d', weight: 9,           tag: '+3 MINES', info: 'Adds 3 mines. Drop one with E (DROP MINE).' },
   life:    { name: '1UP',     good: true,  color: '#7fffb0', weight: 3,           tag: '+DRONE',   info: 'An extra drone.' },
   drain:   { name: 'DRAIN',   good: false, color: '#ff4040', weight: 8,           tag: '-50% CHG', info: 'Halves your charge.' },
   slug:    { name: 'SLUG',    good: false, color: '#ff4040', weight: 8,  dur: 6,  tag: 'SLOW 6s',  info: 'Your drone moves at half speed.' },
@@ -1284,6 +1325,83 @@ const ITEMS = {
 const GOOD_ITEMS = Object.keys(ITEMS).filter(k => ITEMS[k].good);
 const BAD_ITEMS = Object.keys(ITEMS).filter(k => !ITEMS[k].good);
 const ITEM_LIFE = 8, MAX_ITEMS = 2;
+
+// ---------- Mines (from the MINES bonus) ----------
+// Dropped where the drone is; armed after MINE_ARM seconds; an intruder touching an armed mine
+// sets it off, hitting every intruder within MINE_RADIUS cells twice. Never hurts the drone.
+const MAX_MINES = 9, MINE_ARM = 0.5, MINE_RADIUS = 1.1, MINE_HITS = 2;
+let mines = [], mineStock = 0;
+
+function dropMine() {
+  if (state !== 'play' || mineStock <= 0) return false;
+  const p = player;
+  if (mines.some(m => Math.hypot(m.gx - p.gx, m.gy - p.gy) < 0.6)) return false;   // not on top of another
+  mines.push({ gx: p.gx, gy: p.gy, arm: MINE_ARM, seed: Math.random() * 10 });
+  mineStock--;
+  sfx.drop();
+  return true;
+}
+
+function explodeMine(m) {
+  const x = sx(m.gx), y = sy(m.gy);
+  rings.push({ x, y, r: 0, t: 0.45, color: ITEMS.mines.color });
+  burst(x, y, ITEMS.mines.color, 30, 220, 0.6);
+  burst(x, y, '#ffffff', 12, 140, 0.4);
+  sfx.boom();
+  shake = Math.max(shake, 7);
+  for (const em of [...emines]) if (Math.hypot(em.gx - m.gx, em.gy - m.gy) <= MINE_RADIUS) destroyEnemyMine(em);
+  for (const e of [...enemies]) {
+    if (e.warp > 0 || Math.hypot(e.gx - m.gx, e.gy - m.gy) > MINE_RADIUS) continue;
+    for (let k = 0; k < MINE_HITS; k++) {
+      const i = enemies.indexOf(e);
+      if (i >= 0) hitEnemy(e, i);
+    }
+  }
+}
+
+// ---------- Enemy mines (from the Mine Layer) ----------
+// Laid every LAY_MIN-LAY_MAX seconds; armed after EMINE_ARM; an armed one destroys the drone on
+// contact (a shield absorbs it). Shoot one for EMINE_PTS. Intruders pass over them.
+const LAY_MIN = 1, LAY_MAX = 4, EMINE_ARM = 0.6, EMINE_PTS = 10, MAX_EMINES = 8, EMINE_COLOR = '#ff4040';
+let emines = [];
+
+function spawnLayer() {
+  if (!spawnEnemy({ tier: 1, cycle })) return false;
+  const e = enemies[enemies.length - 1];
+  e.type = 'layer';
+  e.speed = e.baseSpeed * ETYPES.layer.speed;
+  e.chase = ETYPES.layer.chase;
+  e.hp = e.maxHp = 1;                               // single shot, whatever the cycle
+  e.layT = rand(LAY_MIN, LAY_MAX);
+  return true;
+}
+function layEnemyMine(e) {
+  if (emines.length >= MAX_EMINES || emines.some(m => Math.hypot(m.gx - e.gx, m.gy - e.gy) < 0.6)) return false;
+  emines.push({ gx: e.gx, gy: e.gy, arm: EMINE_ARM, seed: Math.random() * 10 });
+  sfx.drop();
+  return true;
+}
+function destroyEnemyMine(m, award = true) {
+  const i = emines.indexOf(m);
+  if (i < 0) return;
+  emines.splice(i, 1);
+  burst(sx(m.gx), sy(m.gy), EMINE_COLOR, 14, 130, 0.45);
+  if (award) addScore(EMINE_PTS, sx(m.gx), sy(m.gy) - 12, '#ff8080');
+}
+function updateEnemyMines(dt) {
+  for (const m of emines) if (m.arm > 0) m.arm -= dt;
+}
+
+function updateMines(dt) {
+  for (let i = mines.length - 1; i >= 0; i--) {
+    const m = mines[i];
+    if (m.arm > 0) { m.arm -= dt; continue; }
+    if (enemies.some(e => e.warp <= 0 && !e.phased && Math.hypot(e.gx - m.gx, e.gy - m.gy) < 0.45)) {
+      mines.splice(i, 1);
+      explodeMine(m);
+    }
+  }
+}
 const fxOn = k => (fx[k] || 0) > 0;
 
 function spawnItem() {
@@ -1309,6 +1427,7 @@ function applyItem(it) {
     case 'emp': {
       rings.push({ x: sx(player.gx), y: sy(player.gy), r: 0, t: 0.6, color: I.color });
       bullets = bullets.filter(b => b.owner === 'p');
+      for (const em of [...emines]) destroyEnemyMine(em);
       for (const e of [...enemies]) {
         const i = enemies.indexOf(e);
         if (i >= 0 && e.warp <= 0) hitEnemy(e, i);
@@ -1319,6 +1438,7 @@ function applyItem(it) {
     case 'life': lives++; sfx.life(); break;
     case 'drain': player.ammo = Math.floor(player.ammo / 2); break;
     case 'lockout': core.ready = false; core.cd = Math.max(core.cd, 0.01); break;
+    case 'mines': mineStock = Math.min(MAX_MINES, mineStock + 3); break;
     case 'swarm':                                  // two extra Glitches (not part of the wave count)
       for (let i = 0; i < 2; i++) spawnEnemy({ tier: 1, cycle });
       break;
@@ -1491,6 +1611,7 @@ function update(dt) {
 
   // spawning
   const wi = waveInfo;
+  if (!banner && !frozen && wi.layers > 0 && wi.spawned >= 2 && spawnLayer()) wi.layers--;
   if (!banner && !frozen && wi.spawned < wi.total) {
     wi.timer -= dt;
     if (wi.queue.length) wi.timer = Math.min(wi.timer, 0.8);   // replacements arrive promptly
@@ -1510,6 +1631,9 @@ function update(dt) {
       e.phased = e.phaseT % SPECTRE_CYCLE > SPECTRE_SOLID;
     }
     stepMove(e, e.speed * (frenzy ? 1.5 : 1) * dt, chooseEnemyDir);
+    if (e.type === 'layer' && (e.layT -= dt * (frenzy ? 1.7 : 1)) <= 0) {
+      e.layT = layEnemyMine(e) ? rand(LAY_MIN, LAY_MAX) : 0.5;   // blocked (on a mine / board full): retry soon
+    }
 
     const T = ETYPES[e.type];
     if (T.fire && !e.phased) {
@@ -1530,6 +1654,9 @@ function update(dt) {
     }
   }
 
+  updateMines(dt);
+  updateEnemyMines(dt);
+
   // bullets
   for (const b of bullets) {
     if (frozen && b.owner === 'e') continue;
@@ -1544,6 +1671,10 @@ function update(dt) {
       const e = enemies[i];
       if (e.warp > 0 || e.phased) continue;          // phased spectres let shots pass through
       if (dist(b, e) < (e.type === 'daemon' ? 0.5 : 0.42)) { b.dead = true; hitEnemy(e, i); break; }
+    }
+    if (b.dead) continue;
+    for (const em of emines) {                       // shooting an enemy mine destroys it
+      if (Math.hypot(b.gx - em.gx, b.gy - em.gy) < 0.4) { b.dead = true; destroyEnemyMine(em); sfx.cancel(); break; }
     }
     if (b.dead) continue;
     for (let i = items.length - 1; i >= 0; i--) {   // shooting a hazard destroys it
@@ -1570,6 +1701,11 @@ function update(dt) {
   }
 
   // collisions: enemy shots / bodies vs player
+  for (const em of [...emines]) {
+    if (em.arm > 0 || Math.hypot(em.gx - player.gx, em.gy - player.gy) > 0.4) continue;
+    if (fxOn('shield')) { destroyEnemyMine(em, false); sfx.absorb(); }
+    else if (player.inv <= 0) { destroyEnemyMine(em, false); sfx.boom(); killPlayer(); break; }
+  }
   if (fxOn('shield')) {
     for (const b of bullets) {
       if (!b.dead && b.owner === 'e' && dist(b, player) < 0.55) {
@@ -1588,7 +1724,7 @@ function update(dt) {
   bullets = bullets.filter(b => !b.dead);
 
   // wave clear
-  if (state === 'play' && wi.spawned >= wi.total && enemies.length === 0) {
+  if (state === 'play' && wi.spawned >= wi.total && wi.layers === 0 && enemies.length === 0) {
     if (wi.clearT === 0) {
       wi.clearT = 2.0;
       const bonus = player.ammo * 10 + wave * 200;
@@ -1724,6 +1860,16 @@ function drawEnemy(e) {
     ctx.rotate(-t * 2.4);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-1.5, -6, 3, 12); ctx.fillRect(-6, -1.5, 12, 3);
+  } else if (e.type === 'layer') {
+    // squat carrier pointing along its lane, with a mine on its back that blinks before a drop
+    ctx.rotate(ANG[e.dir || 'right'] || 0);
+    glow(C, 12);
+    ctx.fillStyle = C;
+    ctx.beginPath(); ctx.moveTo(-11, -6); ctx.lineTo(9, -6); ctx.lineTo(14, 0); ctx.lineTo(9, 6); ctx.lineTo(-11, 6); ctx.lineTo(-14, 0); ctx.closePath(); ctx.fill();
+    noGlow();
+    ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.fillRect(-9, -3, 14, 6);
+    ctx.fillStyle = (e.layT || 9) < 0.6 && Math.floor(time * 12) % 2 ? '#ffd0d0' : EMINE_COLOR;
+    ctx.beginPath(); ctx.arc(-3, 0, 2.6, 0, Math.PI * 2); ctx.fill();
   } else if (e.type === 'daemon') {
     // hexagram with a pulsing eye
     ctx.rotate(t * 2);
@@ -1880,6 +2026,12 @@ function drawItem(kind, x, y, sc = 1) {
       ctx.moveTo(-4, -3); ctx.lineTo(-7, 0); ctx.lineTo(-4, 3);
       ctx.moveTo(4, -3); ctx.lineTo(7, 0); ctx.lineTo(4, 3); ctx.stroke();
       break;
+    case 'mines':   // spiked mine
+      ctx.beginPath(); ctx.arc(0, 0, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; ctx.moveTo(Math.cos(a) * 4, Math.sin(a) * 4); ctx.lineTo(Math.cos(a) * 7.5, Math.sin(a) * 7.5); }
+      ctx.stroke();
+      break;
     case 'swarm':   // three intruder dots
       for (const [x, y] of [[0, -4.5], [-4.5, 3.5], [4.5, 3.5]]) { ctx.beginPath(); ctx.arc(x, y, 2.3, 0, Math.PI * 2); ctx.fill(); }
       break;
@@ -1896,6 +2048,42 @@ function drawItems() {
   for (const it of items) {
     if (it.t < 2 && Math.floor(time * 10) % 2) continue;
     drawItem(it.kind, sx(it.gx), sy(it.gy) + Math.sin(time * 5 + it.gx) * 2);
+  }
+}
+
+function drawEnemyMines() {
+  for (const m of emines) {
+    const x = sx(m.gx), y = sy(m.gy), armed = m.arm <= 0;
+    ctx.save(); ctx.translate(x, y);
+    glow(EMINE_COLOR, armed ? 10 : 4);
+    ctx.fillStyle = '#1e0606'; ctx.strokeStyle = EMINE_COLOR; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6, r = i % 2 ? 5.5 : 8.5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    noGlow();
+    const blink = armed && Math.floor(time * 5 + m.seed) % 2 === 0;
+    ctx.fillStyle = blink ? '#ffd0d0' : armed ? '#a01818' : '#3a2222';
+    ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawMines() {
+  const C = ITEMS.mines.color;
+  for (const m of mines) {
+    const x = sx(m.gx), y = sy(m.gy), armed = m.arm <= 0;
+    ctx.save(); ctx.translate(x, y);
+    glow(C, armed ? 10 : 4);
+    ctx.fillStyle = '#0c1a06'; ctx.strokeStyle = C; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; ctx.moveTo(Math.cos(a) * 6, Math.sin(a) * 6); ctx.lineTo(Math.cos(a) * 9, Math.sin(a) * 9); }
+    ctx.stroke();
+    noGlow();
+    const blink = armed && Math.floor(time * 4 + m.seed) % 2 === 0;
+    ctx.fillStyle = blink ? '#ff3b3b' : armed ? '#6a1010' : '#2c3a22';
+    ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
 }
 
@@ -1967,6 +2155,7 @@ function drawHUD() {
   // ammo / charge bar
   const ax = 476, aw = W - ax - 16;
   const low = player && player.ammo <= 10;
+  if (state !== 'title' && mineStock > 0) text('MINES ' + mineStock, W - 16, 14, 11, ITEMS.mines.color, 'right');
   text('CHARGE', ax, 14, 11, low && Math.floor(time * 4) % 2 ? '#ff6b6b' : '#6fa8c8', 'left');
   const ammo = player ? player.ammo : MAX_AMMO;
   const segW = aw / MAX_AMMO;
@@ -2022,8 +2211,8 @@ function drawTitle() {
 
   // intruders
   let ly = 218;
-  const types = [...TIERS, 'shard'];
-  const lx = i => W / 2 + (i - 3) * 94;
+  const types = [...TIERS, 'shard', 'layer'];
+  const lx = i => W / 2 + (i - 3.5) * 84;
   drawPlayer({ face: 'right', inv: 0 }, lx(0), ly);
   text('YOU', lx(0), ly + 26, 11, '#5cf2ff');
   types.forEach((k, i) => {
@@ -2035,28 +2224,30 @@ function drawTitle() {
   });
 
   // bonuses and hazards
-  const row = (kinds, y, gap, title, tcol) => {
-    text(title, W / 2, y - 24, 11, tcol);
+  // two rows each: bonuses on the left, hazards on the right
+  const block = (kinds, cx, cols, gap, title, tcol) => {
+    text(title, cx, 284, 11, tcol);
     kinds.forEach((k, i) => {
-      const x = W / 2 + (i - (kinds.length - 1) / 2) * gap, I = ITEMS[k];
-      drawItem(k, x, y, 0.5625);
-      text(I.name, x, y + 15, 10, I.color);
-      text(I.tag, x, y + 27, 9, '#7fa6bf');
+      const r = Math.floor(i / cols), c = i % cols, n = Math.min(cols, kinds.length - r * cols);
+      const x = cx + (c - (n - 1) / 2) * gap, y = 312 + r * 52, I = ITEMS[k];
+      drawItem(k, x, y, 0.75);
+      text(I.name, x, y + 19, 10, I.color);
+      text(I.tag, x, y + 31, 9, '#7fa6bf');
     });
   };
-  row(GOOD_ITEMS, 306, 90, '- BONUSES -', '#7fffb0');
-  row(BAD_ITEMS, 386, 98, '- HAZARDS: avoid them or shoot them -', '#ff6b6b');
+  block(GOOD_ITEMS, 192, Math.ceil(GOOD_ITEMS.length / 2), 82, '- BONUSES -', '#7fffb0');
+  block(BAD_ITEMS, 520, Math.ceil(BAD_ITEMS.length / 2), 100, '- HAZARDS: avoid or shoot -', '#ff6b6b');
 
   const omni = settings.fireMode === 'omni';
   const cy = 446;
   if (inputMode() === 'touch') {
-    text('MOVE: LEFT STICK   ·   ' + (omni ? 'FIRE: RIGHT STICK' : 'FIRE + STRAFE buttons'), W / 2, cy, 13, '#9fc8e0');
+    text('MOVE: LEFT STICK   ·   ' + (omni ? 'FIRE: RIGHT STICK' : 'FIRE + STRAFE buttons') + '   ·   MINE button', W / 2, cy, 13, '#9fc8e0');
     text('?  HOW TO PLAY        \u2699  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
   } else if (pad.lastUsed) {
-    text('MOVE: D-PAD / LEFT STICK   ·   ' + (omni ? 'FIRE: RIGHT STICK or Y X A B' : 'FIRE: A / RT  ·  STRAFE: LB'), W / 2, cy, 13, '#9fc8e0');
+    text('MOVE: D-PAD / LEFT STICK   ·   ' + (omni ? 'FIRE: RIGHT STICK or Y X A B   ·   MINE: RB' : 'FIRE: A / RT  ·  STRAFE: LB  ·  MINE: X'), W / 2, cy, 13, '#9fc8e0');
     text('Y  HOW TO PLAY        X  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
   } else {
-    text(`MOVE: ${groupName(MOVE_IDS)}   ·   ` + (omni ? `FIRE: ${groupName(FIRE_IDS)}` : `FIRE: ${actName('fire')}  ·  STRAFE: ${actName('strafe')}`), W / 2, cy, 13, '#9fc8e0');
+    text(`MOVE: ${groupName(MOVE_IDS)}   ·   ` + (omni ? `FIRE: ${groupName(FIRE_IDS)}` : `FIRE: ${actName('fire')}  ·  STRAFE: ${actName('strafe')}`) + `   ·   MINE: ${actName('mine')}`, W / 2, cy, 13, '#9fc8e0');
     text('H  HOW TO PLAY        O  OPTIONS', W / 2, cy + 26, 14, '#ff4dff', 'center', 6);
   }
   if (Math.floor(time * 2) % 2 === 0) text({ touch: 'TAP TO START', pad: 'PRESS START', kb: 'PRESS ENTER' }[inputMode()], W / 2, cy + 66, 22, '#ffe14d', 'center', 12);
@@ -2097,6 +2288,7 @@ function drawHelp() {
     line('Gamepad: D-pad/L-stick move · OMNI: R-stick or Y X A B fire · FACING: A/RT');
     line('  fire, LB strafe · START pause · BACK options · A confirm · B back', C);
     line('Touch: left stick move · right stick fire (OMNI) / FIRE + STRAFE (FACING)');
+    line(`Drop mine: ${actName('mine')} · gamepad RB/LB (omni) or X (facing) · touch MINE button`);
     line('Shots only travel along traces. A cross-lane shot fires at the next junction.');
     y += 8;
 
@@ -2108,10 +2300,10 @@ function drawHelp() {
   } else if (helpPage === 2) {
     const list = (kinds) => kinds.forEach(k => {
       const I = ITEMS[k];
-      drawItem(k, L + 30, y + 4, 0.8);
+      drawItem(k, L + 30, y + 4, 0.75);
       text(I.name.padEnd(8), L + 52, y + 4, 12, I.color, 'left');
       text(I.info, L + 130, y + 4, 11, '#9fc8e0', 'left');
-      y += 24;
+      y += 22;
     });
     head('BONUSES');
     list(GOOD_ITEMS);
@@ -2131,6 +2323,7 @@ function drawHelp() {
       ['daemon',    'Fast hunter with high-velocity bolts.'],
       ['corruptor', 'Rapid fire. Top of the ladder: splits into two Shards.'],
       ['shard',     'Corruptor fragment. Fast; never shoots, never replaced.'],
+      ['layer',     'Lays a mine every 1-4 s. One shot, always 50. Mines: 10.'],
     ];
     const ex = L + 24;
     rows.forEach(([k, desc], i) => {
@@ -2189,7 +2382,7 @@ function drawOptions() {
 function drawKeys() {
   panel('CONTROLS');
   const omni = settings.fireMode === 'omni';
-  const colX = [400, 560], cellW = 140, rowH = 30;
+  const colX = [400, 560], cellW = 140, rowH = 28;
   const rowY = i => 126 + i * rowH + (i >= 4 ? 8 : 0) + (i >= 8 ? 8 : 0) + (i >= ACTIONS.length ? 12 : 0);
   text('ACTION', 72, 96, 12, '#6fa8c8', 'left');
   text('PRIMARY', colX[0], 96, 12, '#6fa8c8');
@@ -2253,6 +2446,8 @@ function render() {
   if (state !== 'title') {
     drawCore();
     drawItems();
+    drawMines();
+    drawEnemyMines();
     for (const e of enemies) drawEnemy(e);
     for (const b of bullets) drawBullet(b);
     if (state === 'play') drawPlayer(player, sx(player.gx), sy(player.gy));

@@ -43,6 +43,7 @@ are saved when you quit.
 | Fire (Omni mode) | **I J K L** = up / left / down / right | Right stick, or **Y X A B** |
 | Fire (Facing mode) | **Space** | **A**, **RB** or **RT** |
 | Strafe (Facing mode) | **Shift** | **LB** or **LT** |
+| Drop a mine (after a Mines bonus) | **E** | **RB/LB** (Omni) · **X** (Facing) |
 | Pause | **P** / **Esc** | **Start** |
 | Quit | **Esc** / **Q** on the title · **Q** while paused returns to the title | Options → **Quit game** |
 | How to play | **H** | **Y** on title / pause |

@@ -7,7 +7,7 @@ import random
 
 from .util import is_int, Obj
 from .grid import at_node, can_go, CX, CY, DIR_LIST, DIRS, dist, OPP
-from .tables import DEMO_LENGTH, ITEMS
+from .tables import DEMO_BONUS_PULL, DEMO_BONUS_STEER, DEMO_LENGTH, ITEMS
 
 
 class DemoMixin:
@@ -66,12 +66,20 @@ class DemoMixin:
                 s -= 6
             if abs(b.gx - gx) < 0.15 and (gy - b.gy) * b.dy > 0 and abs(gy - b.gy) < 4:
                 s -= 6
+        nearest = None
         for it in self.items:
             d = math.hypot(it.gx - gx, it.gy - gy)
             if ITEMS[it.kind]['good']:
-                s += 4 / (1 + d)
+                s += DEMO_BONUS_PULL / (1 + d)
+                lane_d = abs(it.gx - gx) + abs(it.gy - gy)       # distance along the lanes
+                nearest = lane_d if nearest is None else min(nearest, lane_d)
             elif d < 0.5:
                 s -= 8
+        if nearest is not None:                                  # a steady pull toward the nearest bonus
+            s -= DEMO_BONUS_STEER * nearest
+        for m in self.emines:
+            if math.hypot(m.gx - gx, m.gy - gy) < 0.5:
+                s -= 12
         if self.player.ammo < 10 and self.core.ready and not self.fx_on('lockout'):
             s += 8 / (1 + math.hypot(CX - gx, CY - gy))
         return s - 0.15 * (abs(gx - CX) + abs(gy - CY)) + random.random() * 0.6
@@ -96,7 +104,11 @@ class DemoMixin:
         for it in self.items:
             if not ITEMS[it.kind]['good']:
                 consider(it, self.lane_to(p, it))
+        for m in self.emines:
+            consider(m, self.lane_to(p, m))
         ai.fire = best
+        if self.mine_stock > 0 and at_node(p) and any(e.warp <= 0 and not e.phased and dist(p, e) < 2.2 for e in self.enemies):
+            self.drop_mine()
         if at_node(p) or not p.dir:
             gx, gy = round(p.gx), round(p.gy)
             pick, bs = None, self.demo_score_node(gx, gy) + 0.3

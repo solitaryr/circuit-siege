@@ -62,6 +62,30 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(cfg['keys']['fireUp'], [None, 't'])          # reserved key dropped
         self.assertEqual(cfg['keys']['left'], settings.DEFAULT_KEYS['left'])
 
+    def test_new_default_key_never_clashes_with_a_saved_binding(self):
+        with open(settings.CONFIG_FILE, 'w') as f:
+            json.dump({'keys': {'fireRight': ['e', None]}}, f)     # E saved before DROP MINE existed
+        cfg = settings.load_config()
+        self.assertEqual(cfg['keys']['fireRight'], ['e', None])
+        self.assertEqual(cfg['keys']['mine'], [None, None])
+
+    def test_gamepad_drops_mines_rb_in_omni_x_in_facing(self):
+        g = start_playing(new_game())
+        joy = FakeJoy()
+        joy.buttons = {}
+        g.pads.devices = [Obj(kind='joy', dev=joy, name='Fake', rest=None)]
+        g.mine_stock = 2
+        run(g, 0.1)
+        joy.buttons = {5: 1}                                  # RB
+        run(g, 0.05)
+        joy.buttons = {}
+        g.player.gx = 7.0
+        g.cfg['fireMode'] = 'facing'
+        run(g, 0.05)
+        joy.buttons = {2: 1}                                  # X
+        run(g, 0.05)
+        self.assertEqual((len(g.mines), g.mine_stock), (2, 0))
+
     def test_save_and_load_round_trip(self):
         g = new_game()
         g.cfg['fireMode'], g.hi = 'facing', 4321

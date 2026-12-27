@@ -3,7 +3,7 @@
 """Bonuses and hazards."""
 import unittest
 
-from _support import Obj, new_game, place_enemy, player_shots, pygame, run, start_playing
+from _support import Obj, key, new_game, place_enemy, player_shots, pygame, run, start_playing
 from circuitsiege.grid import CX, CY, sx, sy
 
 
@@ -116,6 +116,69 @@ class PickupTests(unittest.TestCase):
         self.assertGreater(near, far)                         # the drone's surroundings stay lit
         run(g, 6.2)
         self.assertNotIn('blackout', g.fx)
+
+    def test_mines_drop_arm_and_blast_nearby_intruders(self):
+        g = self.g
+        key(g, pygame.K_e)                                   # no mines yet: nothing happens
+        self.assertEqual(g.mines, [])
+        give(g, 'mines')
+        self.assertEqual(g.mine_stock, 3)
+        g.player.gx, g.player.gy = 2.0, 2.0
+        key(g, pygame.K_e)
+        key(g, pygame.K_e)                                   # same spot: no stacking
+        self.assertEqual((len(g.mines), g.mine_stock), (1, 2))
+        g.player.gx = 1.0                                    # step off, but stay inside the blast radius
+        place_enemy(g, 1, gx=2, gy=2)                        # touches it before it arms
+        run(g, 0.1)
+        self.assertEqual(len(g.mines), 1)
+        g.enemies = []
+        run(g, 0.6)                                          # now armed
+        near = place_enemy(g, 1, cycle=2, gx=3, gy=2)        # one cell away, 2 hits: destroyed
+        tough = place_enemy(g, 4, cycle=3, gx=2, gy=3)       # 3 hits: dented to 1
+        far = place_enemy(g, 1, gx=8, gy=8)
+        place_enemy(g, 1, gx=2, gy=2)                        # sets it off
+        run(g, 1 / 60)
+        self.assertEqual(g.mines, [])
+        self.assertNotIn(near, g.enemies)
+        self.assertEqual(tough.hp, 1)
+        self.assertIn(far, g.enemies)
+        self.assertEqual(g.state, 'play')                    # the drone is never hurt
+
+    def test_phased_spectre_floats_over_a_mine(self):
+        g = self.g
+        give(g, 'mines')
+        g.player.gx, g.player.gy = 2.0, 2.0
+        g.drop_mine()
+        run(g, 0.6)
+        sp = place_enemy(g, 2, gx=2, gy=2)
+        sp.phase_t, sp.phased = 2.5, True
+        run(g, 1 / 60)
+        self.assertEqual(len(g.mines), 1)
+
+    def test_mine_stock_survives_losing_a_drone(self):
+        g = self.g
+        give(g, 'mines')
+        g.lives = 2
+        g.kill_player()
+        run(g, 2.5)
+        self.assertEqual((g.state, g.mine_stock), ('play', 3))
+
+    def test_a_shot_hazard_never_takes_effect(self):
+        from circuitsiege.tables import BAD_ITEMS
+        g = self.g
+        g.wave_info.layers = 0
+        g.item_timer = 1e9
+        for kind in BAD_ITEMS:
+            g.enemies, g.bullets, g.fx = [], [], {}
+            g.player.gx, g.player.gy, g.player.ammo, g.player.fire_cd = 2.0, float(CY), 30, 0
+            g.core.ready = True
+            g.items = [Obj(kind=kind, gx=6, gy=CY, t=8.0)]
+            g.fire_tap, g.fire_tap_t = 'right', 0.3
+            run(g, 0.6)
+            self.assertEqual(g.items, [], kind)
+            self.assertEqual(g.enemies, [], kind)                  # SWARM: no extra Glitches
+            self.assertEqual(g.fx, {}, kind)                       # SLUG / FRENZY / LOCKOUT / BLACKOUT
+            self.assertEqual(g.player.ammo, 29, kind)              # DRAIN: only the one shot was spent
 
     def test_timed_effects_end_with_the_drone(self):
         g = self.g

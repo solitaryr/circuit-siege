@@ -9,6 +9,45 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-27
+
+### Added
+- New bonus **Mines** (both versions): adds 3 mines to a stock of up to 9,
+  shown in the HUD. The stock carries over when you lose a drone.
+  - Drop a mine where the drone is with the new remappable **DROP MINE**
+    action: **E** by default, gamepad RB/LB (omni) or X (facing), or a touch
+    **MINE** button that appears while you have mines.
+  - A mine arms after 0.5 s. When an intruder touches it, it hits every
+    intruder within about one cell twice. Phased Spectres float over mines,
+    and mines never hurt the drone.
+  - The demo pilot drops mines when an intruder closes in.
+- New intruder, the **Mine Layer** (both versions). One warps in each wave from
+  wave 2, and it must be destroyed before the wave can end.
+  - It is always destroyed in one shot, whatever the cycle, and is always worth
+    50 points: no cycle multiplier and no replacement.
+  - It drops an enemy mine every 1–4 seconds; a drop that's blocked retries
+    after 0.5 s.
+- **Enemy mines:** they arm after 0.6 s, and an armed one destroys the drone on
+  contact (a Shield absorbs it). Shooting one scores 10, and your own mine
+  blasts and an EMP clear them too. Intruders pass over them. At most 8 can be
+  on the board, and they're cleared at the start of each wave. The demo pilot
+  avoids and shoots them.
+- Python tests for mines, the Mine Layer and enemy mines, gamepad mine
+  dropping, saved key bindings that clash with a new default, and a
+  regression test that shot hazards never take effect (55 tests in total).
+
+### Changed
+- Title screen: bonuses (left) and hazards (right) are split into two rows
+  each, with their icons back up to 0.75 scale. The Mine Layer joins the
+  intruder row.
+- The demo pilot goes after bonuses much more: a stronger pull when it's close
+  to one, plus a steady pull toward the nearest bonus. Over 20 test demos it
+  collected 52% of the bonuses offered, up from 30%, with no extra drones
+  lost.
+- When loading settings, a key bound to more than one action is kept only by
+  the first one, so a newly added default like DROP MINE = E never clashes
+  with an existing custom binding.
+
 ## [1.5.0] - 2026-12-27
 
 ### Added
@@ -129,7 +168,8 @@ First public release of the browser version, playable at
 - A three-page how-to-play screen and an options menu.
 - Deployment to GitHub Pages via GitHub Actions.
 
-[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/solitaryr/circuit-siege/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/solitaryr/circuit-siege/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/solitaryr/circuit-siege/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/solitaryr/circuit-siege/compare/v1.2.0...v1.3.0

@@ -77,6 +77,7 @@ These are the defaults. Movement and firing keys can be reassigned in
 | Fire (Omni mode, default) | **I J K L** fire up / left / down / right |
 | Fire (Facing mode) | **Space** fires the way you are facing |
 | Strafe (Facing mode) | Hold **Shift** to keep your facing while moving |
+| Drop a mine | **E** (when you have mines from the Mines bonus) |
 | Pause / resume | **P** or **Esc** |
 | How to play | **H** |
 | Options | **O** |
@@ -99,6 +100,7 @@ use the Xbox layout.
 | Fire (Omni mode) | **Right stick**, or the face buttons as a direction diamond: **Y** up, **X** left, **A** down, **B** right |
 | Fire (Facing mode) | **A**, **RB** or **RT** |
 | Strafe (Facing mode) | **LB** or **LT** |
+| Drop a mine | **RB** or **LB** (Omni mode) · **X** (Facing mode) |
 | Start game / pause / resume | **Start** |
 | Options | **Back / Select / Share** (or **X** on the title and pause screens) |
 | How to play | **Y** on the title and pause screens |
@@ -120,6 +122,7 @@ laptops never show them, unless you actually touch the screen.
 | **Left stick** | Move, and navigate menus |
 | **Right stick** (Omni mode) | Fire in the direction you push |
 | **FIRE / STRAFE** buttons (Facing mode) | Fire forward / hold to strafe |
+| **MINE ×n** button | Drop a mine. It appears above the fire controls only while you have mines. |
 | **OK / BACK** buttons (menus, title, game over) | Confirm / go back. OK also resumes from pause. |
 | Top bar | **II** pause · **?** how to play · **⚙** options · **⛶** fullscreen |
 
@@ -160,6 +163,7 @@ assign these actions, each with a primary key and an alternate key:
 | Fire up / down / left / right | I / K / J / L | — | Omni mode |
 | Fire forward | Space | — | Facing mode |
 | Strafe | Left Shift | Right Shift | Facing mode |
+| Drop mine | E | — | both modes |
 
 - **Up / Down** picks an action, **Left / Right** picks the primary or
   alternate slot, and **Enter** then waits for you to press the new key.
@@ -226,7 +230,7 @@ past your final score.
 
 ### Intruders
 
-There are five levels of intruder, plus the Shards that Corruptors break into.
+There are five levels of intruder, plus the Shards that Corruptors break into and the Mine Layer.
 
 | Level | Intruder | Points | Behaviour |
 |---|---|---|---|
@@ -236,12 +240,21 @@ There are five levels of intruder, plus the Shards that Corruptors break into.
 | 4 | **Daemon** (hexagram with a glowing eye) | 400 | The fastest hunter. Fires **high-velocity bolts** and often. |
 | 5 | **Corruptor** (spiked star) | 650 | The top of the ladder. Aggressive, with rapid fire. **Splits into two Shards** when destroyed. |
 | – | **Shard** (dart) | 50 | A fragment of a Corruptor. Fast and fragile, and doesn't shoot, but ramming you still costs a drone. Shards are never replaced. |
+| – | **Mine Layer** (squat carrier) | 50 | Appears once per wave from wave 2, after the first couple of intruders, and must be destroyed before the wave can end. Always destroyed in **one shot** whatever the cycle, and always worth **50** (no cycle multiplier, and no replacement). It wanders without shooting, but drops an **enemy mine** every **1–4 seconds**. |
 
 Points are multiplied by the intruder's **cycle** (see below), so a cycle-3
 Corruptor is worth 1,950. Intruders show a warp-in ring for about a second
 before they become active and dangerous.
 
 ![How to play: intruders](screenshots/help-intruders.png)
+
+**Enemy mines** (red, spiked) arm after about half a second.
+- Touching an armed one destroys your drone. A Shield absorbs it.
+- **Shooting one destroys it for 10 points.** Your own mine blasts and an EMP
+  also clear them, for 10 each.
+- Intruders pass over them safely.
+- At most 8 can be on the board at once, and they're cleared at the start of
+  each wave.
 
 ### Waves, replacement and cycles
 
@@ -305,6 +318,7 @@ pass over bonuses.
 | **Rapid** (lightning) | For 8 seconds: double fire rate, up to 6 shots on screen, and no charge used. |
 | **Freeze** (snowflake) | Intruders and their bolts freeze solid for 4 seconds, and no new intruders warp in. Your shots still fly. |
 | **EMP** | Wipes every enemy bolt off the board and hits every intruder once. In cycle 1 that destroys them all, and each one destroyed still brings in a replacement. |
+| **Mines** (spiked mine) | Adds **3 mines** to your stock (up to 9), shown as **MINES n** in the HUD. The stock carries over when you lose a drone. Drop one with **E**, gamepad **RB/LB** (Omni) or **X** (Facing), or the touch **MINE** button. A mine arms after half a second. When an intruder touches it, it hits every intruder within about one cell **twice**, destroying cycle-1 and cycle-2 intruders and denting tougher ones. Phased Spectres float over mines, and mines never hurt your drone. |
 | **Twin** (double arrow) | For 8 seconds every shot also fires **backwards** along the same lane, like a Sentinel. Each trigger pull costs one charge, and the shot limit doubles for the pairs. Works with Rapid. |
 | **1UP** | An extra drone. Rare. |
 

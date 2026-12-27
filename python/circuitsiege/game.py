@@ -8,7 +8,7 @@ import random
 
 from .util import dbg, DEBUG_INPUT, hexc, is_int, Obj, rand, TAU
 from .grid import at_node, can_fire, can_go, CX, CY, DIR_LIST, DIRS, dist, NX, NY, OPP, step_move, sx, sy
-from .tables import CORE_CD, CYAN, DEMO_IDLE, ecolor, ETYPES, HIT_PTS, ITEM_LIFE, ITEMS, MAX_AMMO, MAX_ITEMS, MAX_PLAYER_SHOTS, MUSIC_LEVELS, pal_for, PALETTES, SPECTRE_CYCLE, SPECTRE_SOLID, TIERS, WHITE
+from .tables import CORE_CD, CYAN, DEMO_IDLE, ecolor, ETYPES, HIT_PTS, ITEM_LIFE, ITEMS, MAX_AMMO, MAX_ITEMS, MAX_MINES, MINE_ARM, MINE_HITS, MINE_RADIUS, LAY_MIN, LAY_MAX, EMINE_ARM, EMINE_PTS, MAX_EMINES, EMINE_COLOR, MAX_PLAYER_SHOTS, MUSIC_LEVELS, pal_for, PALETTES, SPECTRE_CYCLE, SPECTRE_SOLID, TIERS, WHITE
 from .settings import key_name, load_config, save_config
 from .gfx import build_board
 from .pads import Pads
@@ -113,6 +113,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         self.enemies, self.bullets, self.particles, self.floaters = [], [], [], []
         self.core = Obj(ready=True, cd=0.0)
         self.items, self.item_timer, self.fx, self.rings = [], 8.0, {}, []
+        self.mines, self.mine_stock, self.emines = [], 0, []
         self.banner = None
         self.wave_info = None
         self.death_timer = 0.0
@@ -171,7 +172,9 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
             self.audio.play('mutate')
             self.toast = Obj(text=f'SYSTEM CYCLE {c}: {pal_for(c)["name"]} · INTRUDERS TAKE {c} HITS', until=self.time + 3.5)
         self.wave_info = Obj(total=8 + 2 * ((n - 1) % len(TIERS)) + 2 * (c - 1), spawned=0, timer=2.0,
-                             max_alive=min(3 + n // 2, 8), queue=[], clear_t=0.0)
+                             max_alive=min(3 + n // 2, 8), queue=[], clear_t=0.0,
+                             layers=1 if n >= 2 else 0)        # mine layers still to warp in
+        self.emines = []
         cap = self.max_tier()
         if n == 1:
             sub = 'DEFEND THE BOARD'
@@ -268,7 +271,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
             self.add_score(HIT_PTS)
             self.audio.play('clank')
             return
-        self.add_score(T['pts'] * (e.cycle or 1), x, y - 10, col)
+        self.add_score(T['pts'] if e.type == 'layer' else T['pts'] * (e.cycle or 1), x, y - 10, col)   # layer: always 50
         big = e.type == 'daemon'
         self.burst(x, y, col, 40 if big else 22, 260 if big else 200, 0.9 if big else 0.6)
         self.burst(x, y, WHITE, 6, 90, 0.3)
@@ -336,6 +339,8 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         elif k == 'emp':
             self.rings.append(Obj(x=sx(self.player.gx), y=sy(self.player.gy), r=0.0, t=0.6, color=I['c']))
             self.bullets = [b for b in self.bullets if b.owner == 'p']
+            for em in list(self.emines):
+                self.destroy_enemy_mine(em)
             for e in list(self.enemies):
                 if e in self.enemies and e.warp <= 0:
                     self.hit_enemy(e)
@@ -349,6 +354,8 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         elif k == 'lockout':
             self.core.ready = False
             self.core.cd = max(self.core.cd, 0.01)
+        elif k == 'mines':
+            self.mine_stock = min(MAX_MINES, self.mine_stock + 3)
         elif k == 'swarm':                     # two extra Glitches (not part of the wave count)
             for _ in range(2):
                 self.spawn_enemy((1, self.cycle))
@@ -363,6 +370,71 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         tap = self.fire_tap if self.fire_tap_t > 0 and self.fire_tap != 'face' else None
         d = (self.fire_dirs[-1] if self.fire_dirs else None) or self.pad.fire or tap
         return d if d and not can_fire(self.player, d) else None
+
+    # ---------------- mines ----------------
+    def drop_mine(self):
+        if self.state != 'play' or self.mine_stock <= 0:
+            return False
+        p = self.player
+        if any(math.hypot(m.gx - p.gx, m.gy - p.gy) < 0.6 for m in self.mines):
+            return False                       # not on top of another mine
+        self.mines.append(Obj(gx=p.gx, gy=p.gy, arm=MINE_ARM, seed=random.random() * 10))
+        self.mine_stock -= 1
+        self.audio.play('drop')
+        return True
+
+    def explode_mine(self, m):
+        x, y, col = sx(m.gx), sy(m.gy), ITEMS['mines']['c']
+        self.rings.append(Obj(x=x, y=y, r=0.0, t=0.45, color=col))
+        self.burst(x, y, col, 30, 220, 0.6)
+        self.burst(x, y, WHITE, 12, 140, 0.4)
+        self.audio.play('boom')
+        self.shake = max(self.shake, 7)
+        for em in list(self.emines):
+            if math.hypot(em.gx - m.gx, em.gy - m.gy) <= MINE_RADIUS:
+                self.destroy_enemy_mine(em)
+        for e in list(self.enemies):
+            if e.warp > 0 or math.hypot(e.gx - m.gx, e.gy - m.gy) > MINE_RADIUS:
+                continue
+            for _ in range(MINE_HITS):
+                if e in self.enemies:
+                    self.hit_enemy(e)
+
+    # ---------------- enemy mines (Mine Layer) ----------------
+    def spawn_layer(self):
+        if not self.spawn_enemy((1, self.cycle)):
+            return False
+        e = self.enemies[-1]
+        e.type = 'layer'
+        e.speed = e.base_speed * ETYPES['layer']['speed']
+        e.chase = ETYPES['layer']['chase']
+        e.hp = e.max_hp = 1                    # single shot, whatever the cycle
+        e.lay_t = rand(LAY_MIN, LAY_MAX)
+        return True
+
+    def lay_enemy_mine(self, e):
+        if len(self.emines) >= MAX_EMINES or any(math.hypot(m.gx - e.gx, m.gy - e.gy) < 0.6 for m in self.emines):
+            return False
+        self.emines.append(Obj(gx=e.gx, gy=e.gy, arm=EMINE_ARM, seed=random.random() * 10))
+        self.audio.play('drop')
+        return True
+
+    def destroy_enemy_mine(self, m, award=True):
+        if m not in self.emines:
+            return
+        self.emines.remove(m)
+        self.burst(sx(m.gx), sy(m.gy), EMINE_COLOR, 14, 130, 0.45)
+        if award:
+            self.add_score(EMINE_PTS, sx(m.gx), sy(m.gy) - 12, hexc('#ff8080'))
+
+    def update_mines(self, dt):
+        for m in list(self.mines):
+            if m.arm > 0:
+                m.arm -= dt
+                continue
+            if any(e.warp <= 0 and not e.phased and math.hypot(e.gx - m.gx, e.gy - m.gy) < 0.45 for e in self.enemies):
+                self.mines.remove(m)
+                self.explode_mine(m)
 
     def shot_limit(self):
         """Most player shots allowed on screen (Rapid doubles it, Twin doubles it again for the pairs)."""
@@ -561,6 +633,8 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 self.spawn_item()
 
         wi = self.wave_info
+        if not self.banner and not frozen and wi.layers > 0 and wi.spawned >= 2 and self.spawn_layer():
+            wi.layers -= 1
         if not self.banner and not frozen and wi.spawned < wi.total:
             wi.timer -= dt
             if wi.queue:
@@ -585,6 +659,10 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 e.phase_t += dt
                 e.phased = e.phase_t % SPECTRE_CYCLE > SPECTRE_SOLID
             step_move(e, e.speed * (1.5 if frenzy else 1) * dt, self.choose_enemy_dir)
+            if e.type == 'layer':
+                e.lay_t -= dt * (1.7 if frenzy else 1)
+                if e.lay_t <= 0:            # blocked (on a mine / board full): retry soon
+                    e.lay_t = rand(LAY_MIN, LAY_MAX) if self.lay_enemy_mine(e) else 0.5
             T = ETYPES[e.type]
             if T['fire'] and not e.phased:
                 e.fire_cd -= dt * (1.7 if frenzy else 1)
@@ -603,6 +681,11 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                         if e.type == 'sentinel':
                             self.enemy_fire(e, OPP[d], 1.0, True)
 
+        self.update_mines(dt)
+        for em in self.emines:
+            if em.arm > 0:
+                em.arm -= dt
+
         for b in self.bullets:
             if frozen and b.owner == 'e':
                 continue
@@ -620,6 +703,14 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 if dist(b, e) < (0.5 if e.type == 'daemon' else 0.42):
                     b.dead = True
                     self.hit_enemy(e)
+                    break
+            if b.dead:
+                continue
+            for em in list(self.emines):          # shooting an enemy mine destroys it
+                if math.hypot(b.gx - em.gx, b.gy - em.gy) < 0.4:
+                    b.dead = True
+                    self.destroy_enemy_mine(em)
+                    self.audio.play('cancel')
                     break
             if b.dead:
                 continue
@@ -643,6 +734,17 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                     self.audio.play('cancel')
                     break
 
+        for em in list(self.emines):
+            if em.arm > 0 or math.hypot(em.gx - p.gx, em.gy - p.gy) > 0.4:
+                continue
+            if self.fx_on('shield'):
+                self.destroy_enemy_mine(em, award=False)
+                self.audio.play('absorb')
+            elif p.inv <= 0:
+                self.destroy_enemy_mine(em, award=False)
+                self.audio.play('boom')
+                self.kill_player()
+                break
         if self.fx_on('shield'):
             for b in self.bullets:
                 if not b.dead and b.owner == 'e' and dist(b, p) < 0.55:
@@ -661,7 +763,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                     break
         self.bullets = [b for b in self.bullets if not b.dead]
 
-        if self.state == 'play' and wi.spawned >= wi.total and not self.enemies:
+        if self.state == 'play' and wi.spawned >= wi.total and wi.layers == 0 and not self.enemies:
             if wi.clear_t == 0:
                 wi.clear_t = 2.0
                 bonus = p.ammo * 10 + self.wave * 200

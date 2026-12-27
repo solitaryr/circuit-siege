@@ -186,6 +186,8 @@ class InputMixin:
                 self.fire_tap, self.fire_tap_t = 'face', TAP_MEMORY
             if act == 'strafe':
                 self.shift_held = True
+            if act == 'mine' and not repeat:
+                self.drop_mine()
         if repeat:
             return
         if code == 'Enter' and self.state == 'title':
@@ -313,6 +315,8 @@ class InputMixin:
             else:
                 pd.fire_btn = now['a'] or now['rb'] or now['rt']
             pd.strafe = now['lb'] or now['lt']
+            if (pressed('rb') or pressed('lb')) if self.cfg['fireMode'] == 'omni' else pressed('x'):
+                self.drop_mine()
             pd.nav_dir = None
             if pressed('start'):
                 self.handle_key_down('KeyP')

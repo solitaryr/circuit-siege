@@ -15,7 +15,7 @@ from .tables import MUSIC_LEVELS
 ACTIONS = [
     ('up', 'MOVE UP'), ('down', 'MOVE DOWN'), ('left', 'MOVE LEFT'), ('right', 'MOVE RIGHT'),
     ('fireUp', 'FIRE UP'), ('fireDown', 'FIRE DOWN'), ('fireLeft', 'FIRE LEFT'), ('fireRight', 'FIRE RIGHT'),
-    ('fire', 'FIRE FORWARD'), ('strafe', 'STRAFE'),
+    ('fire', 'FIRE FORWARD'), ('strafe', 'STRAFE'), ('mine', 'DROP MINE'),
 ]
 
 
@@ -25,7 +25,7 @@ ACTION_LABEL = dict(ACTIONS)
 DEFAULT_KEYS = {
     'up': ['up', 'w'], 'down': ['down', 's'], 'left': ['left', 'a'], 'right': ['right', 'd'],
     'fireUp': ['i', None], 'fireDown': ['k', None], 'fireLeft': ['j', None], 'fireRight': ['l', None],
-    'fire': ['space', None], 'strafe': ['left shift', 'right shift'],
+    'fire': ['space', None], 'strafe': ['left shift', 'right shift'], 'mine': ['e', None],
 }
 
 
@@ -77,6 +77,15 @@ def load_config():
                     cfg['keys'][a] = [x if isinstance(x, str) and x not in RESERVED else None for x in v]
     except (OSError, ValueError):
         pass
+    # a key can only do one thing: if a newer default (e.g. DROP MINE = E) collides with a saved
+    # binding, the earlier action in the list keeps the key
+    seen = set()
+    for a, _ in ACTIONS:
+        kept = []
+        for k in cfg['keys'][a]:
+            kept.append(k if k and k not in seen else None)
+            seen.add(k)
+        cfg['keys'][a] = kept
     if cfg['fireMode'] not in ('omni', 'facing'):
         cfg['fireMode'] = 'omni'
     if not isinstance(cfg['music'], int) or not 0 <= cfg['music'] < len(MUSIC_LEVELS):

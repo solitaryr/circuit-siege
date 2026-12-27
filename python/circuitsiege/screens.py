@@ -36,6 +36,8 @@ class ScreensMixin:
         if self.state != 'title':
             self.draw_core()
             self.draw_items()
+            self.draw_mines()
+            self.draw_enemy_mines()
             for e in self.enemies:
                 self.draw_enemy(e)
             for b in self.bullets:
@@ -129,6 +131,8 @@ class ScreensMixin:
         ax, aw = 476, W - 476 - 16
         ammo = self.player.ammo
         low = ammo <= 10 and self.state != 'title'
+        if self.state != 'title' and self.mine_stock > 0:
+            text(cv, f'MINES {self.mine_stock}', W - 16, 14, 11, ITEMS['mines']['c'], 'right')
         text(cv, 'CHARGE', ax, 14, 11, hexc('#ff6b6b') if low and int(self.time * 4) % 2 else lab, 'left')
         seg = aw / MAX_AMMO
         for i in range(MAX_AMMO):
@@ -168,34 +172,35 @@ class ScreensMixin:
         text(cv, 'SIEGE', W / 2, 142, 48, MAGENTA, blur=12, alpha=flick)
         text(cv, 'Patrol the traces. Purge the intruders. Guard the core.', W / 2, 180, 13, TEXT)
         ly = 218
-        lx = lambda i: W / 2 + (i - 3) * 94
+        lx = lambda i: W / 2 + (i - 3.5) * 84
         self.draw_player(Obj(face='right', inv=0), lx(0), ly, title=True)
         text(cv, 'YOU', lx(0), ly + 26, 11, CYAN)
-        for i, k in enumerate(TIERS + ['shard']):
+        for i, k in enumerate(TIERS + ['shard', 'layer']):
             T = ETYPES[k]
             self.draw_enemy_at(k, lx(i + 1), ly, i + 1)
             col = PALETTES[0]['enemy_c'][k]
             text(cv, T['name'], lx(i + 1), ly + 26, 10, col)
             text(cv, (f'LV{T["tier"]} ' if T['tier'] else '') + str(T['pts']), lx(i + 1), ly + 38, 10, col)
 
-        def row(kinds, y, gap, title, tcol):
-            text(cv, title, W / 2, y - 24, 11, tcol)
+        def block(kinds, cx, cols, gap, title, tcol):     # two rows each: bonuses left, hazards right
+            text(cv, title, cx, 284, 11, tcol)
             for i, k in enumerate(kinds):
-                x = W / 2 + (i - (len(kinds) - 1) / 2) * gap
-                I = ITEMS[k]
-                self.draw_item(k, x, y, 0.5625)
-                text(cv, I['name'], x, y + 15, 10, I['c'])
-                text(cv, I['tag'], x, y + 27, 9, DIM)
-        row(GOOD_ITEMS, 306, 90, '- BONUSES -', hexc('#7fffb0'))
-        row(BAD_ITEMS, 386, 98, '- HAZARDS: avoid them or shoot them -', hexc('#ff6b6b'))
+                r, c = divmod(i, cols)
+                n = min(cols, len(kinds) - r * cols)
+                x, y, I = cx + (c - (n - 1) / 2) * gap, 312 + r * 52, ITEMS[k]
+                self.draw_item(k, x, y, 0.75)
+                text(cv, I['name'], x, y + 19, 10, I['c'])
+                text(cv, I['tag'], x, y + 31, 9, DIM)
+        block(GOOD_ITEMS, 192, math.ceil(len(GOOD_ITEMS) / 2), 82, '- BONUSES -', hexc('#7fffb0'))
+        block(BAD_ITEMS, 520, math.ceil(len(BAD_ITEMS) / 2), 100, '- HAZARDS: avoid or shoot -', hexc('#ff6b6b'))
         omni = self.cfg['fireMode'] == 'omni'
         cy = 446
         if self.pad.last_used:
-            text(cv, 'MOVE: D-PAD / LEFT STICK   ·   ' + ('FIRE: RIGHT STICK or Y X A B' if omni else 'FIRE: A / RT  ·  STRAFE: LB'), W / 2, cy, 13, TEXT)
+            text(cv, 'MOVE: D-PAD / LEFT STICK   ·   ' + ('FIRE: RIGHT STICK or Y X A B   ·   MINE: RB' if omni else 'FIRE: A / RT  ·  STRAFE: LB  ·  MINE: X'), W / 2, cy, 13, TEXT)
             text(cv, 'Y  HOW TO PLAY        X  OPTIONS', W / 2, cy + 26, 14, MAGENTA, blur=4)
         else:
             fire = f'FIRE: {self.group_name(FIRE_IDS)}' if omni else f'FIRE: {self.act_name("fire")}  ·  STRAFE: {self.act_name("strafe")}'
-            text(cv, f'MOVE: {self.group_name(MOVE_IDS)}   ·   ' + fire, W / 2, cy, 13, TEXT)
+            text(cv, f'MOVE: {self.group_name(MOVE_IDS)}   ·   ' + fire + f'   ·   MINE: {self.act_name("mine")}', W / 2, cy, 13, TEXT)
             text(cv, 'H  HOW TO PLAY        O  OPTIONS        ESC  QUIT', W / 2, cy + 26, 14, MAGENTA, blur=4)
         if int(self.time * 2) % 2 == 0:
             text(cv, 'PRESS START' if self.pad.last_used else 'PRESS ENTER', W / 2, cy + 66, 22, YELLOW, blur=8)
@@ -257,6 +262,7 @@ class ScreensMixin:
             line('P/Esc pause · Q quit (title/pause) · M sfx · N music · H help · O options')
             line('Gamepad: D-pad/L-stick move · OMNI: R-stick or Y X A B fire · FACING: A/RT')
             line('  fire, LB strafe · START pause · BACK options · A confirm · B back')
+            line(f'Drop mine: {self.act_name("mine")} · gamepad RB/LB (omni) or X (facing)')
             line('Shots only travel along traces. A cross-lane shot fires at the next junction.')
             y[0] += 8
             head('SURVIVAL')
@@ -271,7 +277,8 @@ class ScreensMixin:
                     ('sentinel', 'Slow, heavy turret. Fires forward and backward at once.'),
                     ('daemon', 'Fast hunter with high-velocity bolts.'),
                     ('corruptor', 'Rapid fire. Top of the ladder: splits into two Shards.'),
-                    ('shard', 'Corruptor fragment. Fast; never shoots, never replaced.')]
+                    ('shard', 'Corruptor fragment. Fast; never shoots, never replaced.'),
+                    ('layer', 'Lays a mine every 1-4 s. One shot, always 50. Mines: 10.')]
             ex = L + 24
             for i, (k, desc) in enumerate(rows):
                 T = ETYPES[k]
@@ -297,10 +304,10 @@ class ScreensMixin:
             def lst(kinds):
                 for k in kinds:
                     I = ITEMS[k]
-                    self.draw_item(k, L + 30, y[0] + 4, 0.8)
+                    self.draw_item(k, L + 30, y[0] + 4, 0.75)
                     text(cv, I['name'].ljust(8), L + 52, y[0] + 4, 12, I['c'], 'left')
                     text(cv, I['info'], L + 130, y[0] + 4, 11, TEXT, 'left')
-                    y[0] += 24
+                    y[0] += 22
             head('BONUSES')
             lst(GOOD_ITEMS)
             y[0] += 4
@@ -339,7 +346,7 @@ class ScreensMixin:
         col_x, cell_w = [400, 560], 140
 
         def row_y(i):
-            return 126 + i * 30 + (8 if i >= 4 else 0) + (8 if i >= 8 else 0) + (12 if i >= len(ACTIONS) else 0)
+            return 126 + i * 28 + (8 if i >= 4 else 0) + (8 if i >= 8 else 0) + (12 if i >= len(ACTIONS) else 0)
         lab = hexc('#6fa8c8')
         text(cv, 'ACTION', 72, 96, 12, lab, 'left')
         text(cv, 'PRIMARY', col_x[0], 96, 12, lab)

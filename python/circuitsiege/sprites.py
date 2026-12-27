@@ -7,7 +7,7 @@ import random
 
 from .util import Obj, rand, TAU
 from .grid import ANG, CELL, CX, CY, OX, OY, sx, sy
-from .tables import CORE_CD, CYAN, ITEMS, pal_for, SPECTRE_CYCLE, SPECTRE_SOLID, WHITE
+from .tables import CORE_CD, CYAN, EMINE_COLOR, ITEMS, pal_for, SPECTRE_CYCLE, SPECTRE_SOLID, WHITE
 from .gfx import arc, circle, glow, line, lines, ngon, poly, rect, rot, text
 
 
@@ -99,6 +99,15 @@ class SpritesMixin:
             a = t * 0.8 - t * 2.4
             poly(cv, WHITE, rot([(-1.5, -6), (1.5, -6), (1.5, 6), (-1.5, 6)], a, x, y))
             poly(cv, WHITE, rot([(-6, -1.5), (6, -1.5), (6, 1.5), (-6, 1.5)], a, x, y))
+        elif e.type == 'layer':
+            # squat carrier pointing along its lane, with a mine on its back that blinks before a drop
+            a = ANG.get(getattr(e, 'dir', None) or 'right', 0.0)   # title-screen samples have no direction
+            glow(cv, x, y, C, 20, 0.3)
+            poly(cv, C, rot([(-11, -6), (9, -6), (14, 0), (9, 6), (-11, 6), (-14, 0)], a, x, y))
+            poly(cv, (0, 0, 0), rot([(-9, -3), (5, -3), (5, 3), (-9, 3)], a, x, y), 0, 190)
+            mx, my = rot([(-3, 0)], a, x, y)[0]
+            blink = getattr(e, 'lay_t', 9) < 0.6 and int(self.time * 12) % 2
+            circle(cv, (255, 208, 208) if blink else EMINE_COLOR, mx, my, 2.6)
         elif e.type == 'daemon':
             glow(cv, x, y, C, 28, 0.35)
             for k in range(2):
@@ -209,6 +218,11 @@ class SpritesMixin:
             lines(cv, G, P([(-7, 0), (7, 0)]), lw)
             lines(cv, G, P([(-4, -3), (-7, 0), (-4, 3)]), lw)
             lines(cv, G, P([(4, -3), (7, 0), (4, 3)]), lw)
+        elif kind == 'mines':                  # spiked mine
+            circle(cv, G, x, y, 4.2 * sc)
+            for i in range(4):
+                a = math.pi / 4 + i * math.pi / 2
+                line(cv, G, (x + math.cos(a) * 4 * sc, y + math.sin(a) * 4 * sc), (x + math.cos(a) * 7.5 * sc, y + math.sin(a) * 7.5 * sc), lw)
         elif kind == 'swarm':                  # three intruder dots
             for px, py in ((0, -4.5), (-4.5, 3.5), (4.5, 3.5)):
                 circle(cv, G, x + px * sc, y + py * sc, 2.3 * sc)
@@ -216,6 +230,31 @@ class SpritesMixin:
             lines(cv, G, P([(math.cos(i * TAU / 16) * 6, math.sin(i * TAU / 16) * 3.8) for i in range(16)]), lw, True)
             circle(cv, G, x, y, 1.6 * sc)
             lines(cv, G, P([(-6, 6), (6, -6)]), lw)
+
+    def draw_enemy_mines(self):
+        cv = self.cv
+        for m in self.emines:
+            x, y, armed = sx(m.gx) + self._ox, sy(m.gy) + self._oy, m.arm <= 0
+            glow(cv, x, y, EMINE_COLOR, 14 if armed else 8, 0.3)
+            star = [(math.cos(i * math.pi / 6) * (5.5 if i % 2 else 8.5), math.sin(i * math.pi / 6) * (5.5 if i % 2 else 8.5)) for i in range(12)]
+            pts = [(x + px, y + py) for px, py in star]
+            poly(cv, (30, 6, 6), pts)
+            poly(cv, EMINE_COLOR, pts, 2)
+            blink = armed and int(self.time * 5 + m.seed) % 2 == 0
+            circle(cv, (255, 208, 208) if blink else (160, 24, 24) if armed else (58, 34, 34), x, y, 2.2)
+
+    def draw_mines(self):
+        cv, C = self.cv, ITEMS['mines']['c']
+        for m in self.mines:
+            x, y, armed = sx(m.gx) + self._ox, sy(m.gy) + self._oy, m.arm <= 0
+            glow(cv, x, y, C, 14 if armed else 8, 0.3)
+            circle(cv, (12, 26, 6), x, y, 6)
+            circle(cv, C, x, y, 6, 2)
+            for i in range(4):
+                a = math.pi / 4 + i * math.pi / 2
+                line(cv, C, (x + math.cos(a) * 6, y + math.sin(a) * 6), (x + math.cos(a) * 9, y + math.sin(a) * 9), 2)
+            blink = armed and int(self.time * 4 + m.seed) % 2 == 0
+            circle(cv, (255, 59, 59) if blink else (106, 16, 16) if armed else (44, 58, 34), x, y, 2.2)
 
     def draw_items(self):
         for it in self.items:
