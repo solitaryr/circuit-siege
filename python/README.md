@@ -45,7 +45,7 @@ are saved when you quit.
 | Strafe (Facing mode) | **Shift** | **LB** or **LT** |
 | Drop a mine (after a Mines bonus) | **E** | **RB/LB** (Omni) · **X** (Facing) |
 | Pause | **P** / **Esc** | **Start** |
-| Quit | **Esc** / **Q** on the title · **Q** while paused returns to the title | Options → **Quit game** |
+| Quit | **Esc** / **Q** on the title · **Q** while paused returns to the title | **Back** while paused returns to the title · Options → **Quit game** |
 | How to play | **H** | **Y** on title / pause |
 | Options | **O** | **Back** (or **X** on title / pause) |
 | Sound effects / music on-off | **M** / **N** | — |

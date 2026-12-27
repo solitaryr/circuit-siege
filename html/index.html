@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6Eby9/BDgspg9ZwAZ6xXX8ai12uP48ilx3D9AmQdbqk='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eQKsNwn5kGkZysPKz+O29G244x29XCQBhQlqsquazZI='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -247,7 +247,7 @@ const DEFAULT_KEYS = {
   fire: ['Space', null], strafe: ['ShiftLeft', 'ShiftRight'], mine: ['KeyE', null],
 };
 // keys that keep their fixed meaning and cannot be assigned
-const RESERVED = new Set(['Escape', 'Enter', 'NumpadEnter', 'KeyP', 'KeyH', 'KeyO', 'KeyM', 'KeyN',
+const RESERVED = new Set(['Escape', 'Enter', 'NumpadEnter', 'KeyP', 'KeyQ', 'KeyH', 'KeyO', 'KeyM', 'KeyN',
   'Backspace', 'Delete', 'Tab', 'MetaLeft', 'MetaRight', 'F5', 'F11', 'F12']);
 const MOVE_ACT = { up: 'up', down: 'down', left: 'left', right: 'right' };
 const FIRE_ACT = { fireUp: 'up', fireDown: 'down', fireLeft: 'left', fireRight: 'right' };
@@ -542,6 +542,12 @@ const OPTIONS = [
     desc: () => 'Synthesized sound effects. M toggles this in-game.',
     toggle: () => { settings.sound = !settings.sound; },
   },
+  {
+    label: 'QUIT TO TITLE',
+    value: () => (state === 'play' || state === 'dying') ? 'ENTER >' : '-',
+    desc: () => (state === 'play' || state === 'dying') ? 'Abandon this game and return to the title screen.' : 'Available during a game.',
+    toggle: dir => { if (dir === 0 && (state === 'play' || state === 'dying')) toTitle(); },
+  },
   { label: 'BACK', value: () => '', desc: () => '', toggle: () => { menu = null; } },
 ];
 
@@ -598,7 +604,7 @@ function menuKey(code, d) {
   if (d === 'up') optIdx = (optIdx + OPTIONS.length - 1) % OPTIONS.length;
   else if (d === 'down') optIdx = (optIdx + 1) % OPTIONS.length;
   else if (d === 'left' || d === 'right' || code === 'Enter' || code === 'Space') {
-    if (OPTIONS[optIdx].label === 'BACK' && (d === 'left' || d === 'right')) return;
+    if ((OPTIONS[optIdx].label === 'BACK' || OPTIONS[optIdx].label === 'QUIT TO TITLE') && (d === 'left' || d === 'right')) return;
     OPTIONS[optIdx].toggle(d === 'left' ? -1 : d === 'right' ? 1 : 0);
     saveSettings();
     sfx.cancel();
@@ -686,7 +692,7 @@ function demoPilot() {
     const d = laneTo(p, b);
     if (d && b.dx === -DIRS[d][0] && b.dy === -DIRS[d][1]) consider(b, d);
   }
-  for (const it of items) if (!ITEMS[it.kind].good) consider(it, laneTo(p, it));
+  for (const it of items) if (!ITEMS[it.kind].good) consider(it, laneTo(p, it));   // like a player, it shoots hazards (and lives with the effect)
   for (const m of emines) consider(m, laneTo(p, m));
   ai.fire = best;
   if (mineStock > 0 && atNode(p) && enemies.some(e => e.warp <= 0 && !e.phased && dist(p, e) < 2.2)) dropMine();
@@ -742,6 +748,7 @@ function handleKeyDown(code, repeat = false) {
   if (code === 'Enter' && state === 'title') newGame();
   if (code === 'KeyH') openMenu('help');
   if (code === 'KeyO') openMenu('options');
+  if (code === 'KeyQ' && paused && !demo) { toTitle(); return; }   // quit to the title from the pause screen
   if ((code === 'KeyP' || code === 'Escape') && (state === 'play' || state === 'dying')) paused = !paused;
   if (code === 'KeyM') { settings.sound = !settings.sound; saveSettings(); }
   if (code === 'KeyN') {
@@ -859,7 +866,8 @@ function pollGamepad(dt) {
   }
   if (state === 'title' || paused) {
     if (pressed('y')) handleKeyDown('KeyH');
-    if (pressed('x') || pressed('back')) handleKeyDown('KeyO');
+    if (pressed('x') || (pressed('back') && state === 'title')) handleKeyDown('KeyO');
+    if (pressed('back') && paused) handleKeyDown('KeyQ');           // quit to title from the pause screen
   }
 }
 
@@ -1305,7 +1313,7 @@ function enemyFire(e, d, mul = 1, quiet = false) {
 }
 
 // ---------- Pickups: bonuses and hazards ----------
-// Bonuses (round frames) help you; hazards (red diamonds) hurt you. Shoot a hazard to destroy it.
+// Bonuses (round frames) help you; hazards (red diamonds) hurt you, whether touched or shot.
 const ITEMS = {
   data:    { name: 'DATA',    good: true,  color: '#ffe14d', weight: 22,          tag: '+PTS',     info: 'Bonus points: 250 + 50 x wave.' },
   shield:  { name: 'SHIELD',  good: true,  color: '#5cc8ff', weight: 12, dur: 8,  tag: '8 SEC',    info: 'Blocks every bolt and ram for 8 seconds.' },
@@ -1677,13 +1685,11 @@ function update(dt) {
       if (Math.hypot(b.gx - em.gx, b.gy - em.gy) < 0.4) { b.dead = true; destroyEnemyMine(em); sfx.cancel(); break; }
     }
     if (b.dead) continue;
-    for (let i = items.length - 1; i >= 0; i--) {   // shooting a hazard destroys it
+    for (let i = items.length - 1; i >= 0; i--) {   // shooting a hazard sets it off, from any distance
       const it = items[i];
       if (!ITEMS[it.kind].good && Math.hypot(b.gx - it.gx, b.gy - it.gy) < 0.4) {
         b.dead = true; items.splice(i, 1);
-        addScore(25, sx(it.gx), sy(it.gy) - 12, '#ff8080');
-        burst(sx(it.gx), sy(it.gy), '#ff4040', 14, 120, 0.4);
-        sfx.cancel();
+        applyItem(it);
         break;
       }
     }
@@ -2236,7 +2242,7 @@ function drawTitle() {
     });
   };
   block(GOOD_ITEMS, 192, Math.ceil(GOOD_ITEMS.length / 2), 82, '- BONUSES -', '#7fffb0');
-  block(BAD_ITEMS, 520, Math.ceil(BAD_ITEMS.length / 2), 100, '- HAZARDS: avoid or shoot -', '#ff6b6b');
+  block(BAD_ITEMS, 520, Math.ceil(BAD_ITEMS.length / 2), 100, '- HAZARDS: avoid them -', '#ff6b6b');
 
   const omni = settings.fireMode === 'omni';
   const cy = 446;
@@ -2295,7 +2301,7 @@ function drawHelp() {
     head('SURVIVAL');
     line('Your drone holds 40 charge (shots). Drive over the CORE at the board center');
     line('to refill it; the core then needs 6 seconds to recharge itself.');
-    line('Shoot enemy bolts out of the air (+25). Grab bonuses; avoid or shoot hazards.');
+    line('Shoot enemy bolts out of the air (+25). Grab bonuses; avoid hazards.');
     line('Wave bonus = charge left x10 + wave x200. Extra drone every 10,000 points.');
   } else if (helpPage === 2) {
     const list = (kinds) => kinds.forEach(k => {
@@ -2312,7 +2318,7 @@ function drawHelp() {
     list(BAD_ITEMS);
     y += 6;
     line('Pickups appear at random junctions and vanish after 8 seconds (they blink');
-    line('first). Shoot a hazard to destroy it (+25); shots pass over bonuses.');
+    line('first). Shooting a hazard sets it off too; shots pass over bonuses.');
     line('Timed effects show in the bottom-right corner and end if you lose a drone.');
   } else {
     head('INTRUDERS');
@@ -2357,9 +2363,9 @@ function drawHelp() {
 
 function drawOptions() {
   panel('OPTIONS');
-  const top = 120;
+  const top = 112;
   OPTIONS.forEach((o, i) => {
-    const y = top + i * 66;
+    const y = top + i * 60;
     const sel = i === optIdx;
     if (sel) {
       ctx.fillStyle = 'rgba(92,242,255,0.08)';
@@ -2430,7 +2436,7 @@ function drawKeys() {
   text(capturing ? 'Press the key to assign  ·  ESC cancel  ·  DEL clear slot'
                  : 'UP/DOWN action  ·  LEFT/RIGHT slot  ·  ENTER assign  ·  DEL clear  ·  ESC back',
        W / 2, H - 58, 12, '#7fa6bf');
-  text('Reserved: Esc Enter P H O M N · arrows always navigate menus · gamepad layout is fixed', W / 2, H - 38, 11, '#4f7f9c');
+  text('Reserved: Esc Enter P Q H O M N · arrows always navigate menus · gamepad layout is fixed', W / 2, H - 38, 11, '#4f7f9c');
 }
 
 function render() {
@@ -2531,7 +2537,7 @@ function render() {
   if (paused) {
     overlay(0.6);
     text('PAUSED', W / 2, H / 2, 40, '#5cf2ff', 'center', 18);
-    text({ touch: 'TAP or OK to resume  ·  ? how to play  ·  \u2699 options', pad: 'START/A resume  ·  Y how to play  ·  X options', kb: 'P resume  ·  H how to play  ·  O options' }[inputMode()], W / 2, H / 2 + 36, 14, '#7fa6bf');
+    text({ touch: 'TAP or OK to resume  ·  \u2699 options \u203a QUIT TO TITLE', pad: 'START/A resume  ·  BACK quit to title  ·  Y help  ·  X options', kb: 'P resume  ·  Q quit to title  ·  H help  ·  O options' }[inputMode()], W / 2, H / 2 + 36, 14, '#7fa6bf');
   }
   if (menu === 'help') drawHelp();
   if (menu === 'options') drawOptions();

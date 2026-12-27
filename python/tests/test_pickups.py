@@ -163,22 +163,23 @@ class PickupTests(unittest.TestCase):
         run(g, 2.5)
         self.assertEqual((g.state, g.mine_stock), ('play', 3))
 
-    def test_a_shot_hazard_never_takes_effect(self):
-        from circuitsiege.tables import BAD_ITEMS
+    def test_a_shot_hazard_takes_effect_from_any_distance(self):
         g = self.g
         g.wave_info.layers = 0
         g.item_timer = 1e9
-        for kind in BAD_ITEMS:
+        for kind in ('drain', 'slug', 'frenzy', 'lockout', 'swarm', 'blackout'):
             g.enemies, g.bullets, g.fx = [], [], {}
             g.player.gx, g.player.gy, g.player.ammo, g.player.fire_cd = 2.0, float(CY), 30, 0
-            g.core.ready = True
-            g.items = [Obj(kind=kind, gx=6, gy=CY, t=8.0)]
+            g.items = [Obj(kind=kind, gx=6, gy=CY, t=8.0)]          # four cells away
             g.fire_tap, g.fire_tap_t = 'right', 0.3
-            run(g, 0.6)
+            run(g, 0.3)
             self.assertEqual(g.items, [], kind)
-            self.assertEqual(g.enemies, [], kind)                  # SWARM: no extra Glitches
-            self.assertEqual(g.fx, {}, kind)                       # SLUG / FRENZY / LOCKOUT / BLACKOUT
-            self.assertEqual(g.player.ammo, 29, kind)              # DRAIN: only the one shot was spent
+            if kind == 'drain':
+                self.assertEqual(g.player.ammo, 14, kind)            # 30 - 1 shot = 29, halved
+            elif kind == 'swarm':
+                self.assertEqual([e.type for e in g.enemies], ['glitch', 'glitch'], kind)
+            else:
+                self.assertIn(kind, g.fx, kind)
 
     def test_timed_effects_end_with_the_drone(self):
         g = self.g

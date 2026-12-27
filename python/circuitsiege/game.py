@@ -716,11 +716,9 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 continue
             for it in list(self.items):
                 if not ITEMS[it.kind]['good'] and math.hypot(b.gx - it.gx, b.gy - it.gy) < 0.4:
-                    b.dead = True
+                    b.dead = True                  # shooting a hazard sets it off, from any distance
                     self.items.remove(it)
-                    self.add_score(25, sx(it.gx), sy(it.gy) - 12, hexc('#ff8080'))
-                    self.burst(sx(it.gx), sy(it.gy), hexc('#ff4040'), 14, 120, 0.4)
-                    self.audio.play('cancel')
+                    self.apply_item(it)
                     break
             if b.dead:
                 continue

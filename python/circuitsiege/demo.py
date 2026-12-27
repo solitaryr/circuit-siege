@@ -101,7 +101,7 @@ class DemoMixin:
                 d = self.lane_to(p, b)
                 if d and b.dx == -DIRS[d][0] and b.dy == -DIRS[d][1]:
                     consider(b, d)
-        for it in self.items:
+        for it in self.items:                  # like a player, it shoots hazards (and lives with the effect)
             if not ITEMS[it.kind]['good']:
                 consider(it, self.lane_to(p, it))
         for m in self.emines:

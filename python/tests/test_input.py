@@ -81,6 +81,19 @@ class GameOverAndQuitTests(unittest.TestCase):
         key(g, pygame.K_ESCAPE)
         self.assertTrue(g.quit)
 
+    def test_gamepad_back_on_the_pause_screen_returns_to_title(self):
+        from test_pads_settings import FakeJoy
+        from _support import Obj
+        g = start_playing(new_game())
+        joy = FakeJoy()
+        joy.buttons = {}
+        g.pads.devices = [Obj(kind='joy', dev=joy, name='Fake', rest=None)]
+        run(g, 0.05)
+        key(g, pygame.K_p)
+        joy.buttons = {6: 1}                                         # BACK / SELECT
+        run(g, 0.05)
+        self.assertEqual(g.state, 'title')
+
     def test_q_while_paused_returns_to_title(self):
         g = start_playing(new_game())
         key(g, pygame.K_p)

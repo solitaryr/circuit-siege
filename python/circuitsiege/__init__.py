@@ -31,4 +31,4 @@ for _mod in ('numpy', 'pygame'):
     except ImportError:                                       # pragma: no cover
         sys.exit(f'Circuit Siege needs {_mod}:  pip install -r requirements.txt')
 
-__version__ = '1.6.0'         # matches CHANGELOG.md
+__version__ = '1.6.1'         # matches CHANGELOG.md

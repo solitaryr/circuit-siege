@@ -79,6 +79,7 @@ These are the defaults. Movement and firing keys can be reassigned in
 | Strafe (Facing mode) | Hold **Shift** to keep your facing while moving |
 | Drop a mine | **E** (when you have mines from the Mines bonus) |
 | Pause / resume | **P** or **Esc** |
+| Quit to the title (while paused) | **Q**, or Options → **Quit to title** |
 | How to play | **H** |
 | Options | **O** |
 | Sound effects on / off | **M** |
@@ -102,7 +103,8 @@ use the Xbox layout.
 | Strafe (Facing mode) | **LB** or **LT** |
 | Drop a mine | **RB** or **LB** (Omni mode) · **X** (Facing mode) |
 | Start game / pause / resume | **Start** |
-| Options | **Back / Select / Share** (or **X** on the title and pause screens) |
+| Options | **Back / Select / Share** on the title or in game, **X** on the title and pause screens |
+| Quit to the title (while paused) | **Back / Select / Share** |
 | How to play | **Y** on the title and pause screens |
 | Menus | **D-pad / left stick** to navigate (holding repeats), **A** to confirm, **B** to go back |
 | Game over menu | **D-pad** to choose, **A** to confirm, **B** goes to the title screen |
@@ -308,8 +310,8 @@ appear in the bottom-right corner.*
 
 Pickups appear at random junctions, at most two at a time, and vanish after 8
 seconds, blinking first. **Bonuses** have round frames. **Hazards** are red
-diamonds: avoid them, or **shoot them** to destroy them (+25). Your shots
-pass over bonuses.
+diamonds: **avoid them**. Shooting a hazard sets it off, from any distance,
+exactly as if you had touched it. Your shots pass over bonuses.
 
 | Bonus | Effect |
 |---|---|
@@ -356,7 +358,6 @@ hints.
 | Shard | 50 |
 | Shooting an enemy bolt out of the air | 25 |
 | Data bonus | 250 + 50 × wave |
-| Shooting a hazard | 25 |
 | Wave cleared | charge left × 10 + wave × 200 |
 | Extra drone | every 10,000 points |
 

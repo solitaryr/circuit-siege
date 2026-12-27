@@ -359,5 +359,8 @@ class InputMixin:
         if self.state == 'title' or self.paused:
             if pressed('y'):
                 self.handle_key_down('KeyH')
+            if pressed('back') and self.paused:   # quit to title from the pause screen
+                self.handle_key_down('KeyQ')
+                return
             if pressed('x') or pressed('back'):
                 self.handle_key_down('KeyO')

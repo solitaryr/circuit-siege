@@ -81,7 +81,8 @@ class ScreensMixin:
         if self.paused:
             self.overlay(0.6)
             text(cv, 'PAUSED', W / 2, H / 2, 40, CYAN, blur=10)
-            hint = 'START/A resume  ·  Y how to play  ·  X options' if self.pad.last_used else 'P resume  ·  H help  ·  O options  ·  Q quit to title'
+            hint = ('START/A resume  ·  BACK quit to title  ·  Y help  ·  X options' if self.pad.last_used
+                    else 'P resume  ·  Q quit to title  ·  H help  ·  O options')
             text(cv, hint, W / 2, H / 2 + 36, 14, DIM)
         if self.menu == 'help':
             self.draw_help()
@@ -192,7 +193,7 @@ class ScreensMixin:
                 text(cv, I['name'], x, y + 19, 10, I['c'])
                 text(cv, I['tag'], x, y + 31, 9, DIM)
         block(GOOD_ITEMS, 192, math.ceil(len(GOOD_ITEMS) / 2), 82, '- BONUSES -', hexc('#7fffb0'))
-        block(BAD_ITEMS, 520, math.ceil(len(BAD_ITEMS) / 2), 100, '- HAZARDS: avoid or shoot -', hexc('#ff6b6b'))
+        block(BAD_ITEMS, 520, math.ceil(len(BAD_ITEMS) / 2), 100, '- HAZARDS: avoid them -', hexc('#ff6b6b'))
         omni = self.cfg['fireMode'] == 'omni'
         cy = 446
         if self.pad.last_used:
@@ -268,7 +269,7 @@ class ScreensMixin:
             head('SURVIVAL')
             line('Your drone holds 40 charge (shots). Drive over the CORE at the board center')
             line('to refill it; the core then needs 6 seconds to recharge itself.')
-            line('Shoot enemy bolts out of the air (+25). Grab bonuses; avoid or shoot hazards.')
+            line('Shoot enemy bolts out of the air (+25). Grab bonuses; avoid hazards.')
             line('Wave bonus = charge left x10 + wave x200. Extra drone every 10,000 points.')
         elif self.help_page == 1:
             head('INTRUDERS')
@@ -315,7 +316,7 @@ class ScreensMixin:
             lst(BAD_ITEMS)
             y[0] += 6
             line('Pickups appear at random junctions and vanish after 8 seconds (they blink')
-            line('first). Shoot a hazard to destroy it (+25); shots pass over bonuses.')
+            line('first). Shooting a hazard sets it off too; shots pass over bonuses.')
             line('Timed effects show in the bottom-right corner and end if you lose a drone.')
         text(cv, f'PAGE {self.help_page + 1}/3  ·  LEFT/RIGHT turn page', W / 2, H - 64, 12, DIM)
         if int(self.time * 2) % 2 == 0:

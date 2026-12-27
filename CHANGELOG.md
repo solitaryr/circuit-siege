@@ -9,6 +9,23 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-27
+
+### Added
+- Quit from the pause screen (both versions): **Q** returns to the title, and
+  so does gamepad **Back/Select**.
+  - The browser version's Options menu gains **QUIT TO TITLE** for touch
+    players.
+  - Q is now a reserved key in the browser version, as it already was in
+    Python. A saved binding to Q becomes unassigned.
+
+### Changed
+- **Shooting a hazard sets it off** from any distance, exactly as if it were
+  touched, and no longer scores 25. The title screen, help page and README say
+  so. The demo pilot still shoots hazards lined up with it, as a player might,
+  and takes the consequences.
+- Python tests updated for both changes (56 tests in total).
+
 ## [1.6.0] - 2026-12-27
 
 ### Added
@@ -168,7 +185,8 @@ First public release of the browser version, playable at
 - A three-page how-to-play screen and an options menu.
 - Deployment to GitHub Pages via GitHub Actions.
 
-[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/solitaryr/circuit-siege/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/solitaryr/circuit-siege/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/solitaryr/circuit-siege/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/solitaryr/circuit-siege/compare/v1.3.0...v1.4.0
