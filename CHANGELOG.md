@@ -9,6 +9,10 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+### Added
+- `AGENTS.md`: a handoff file for AI coding assistants, with the project's
+  decisions, conventions, verification steps and release workflow.
+
 ## [1.9.1] - 2026-12-27
 
 ### Added

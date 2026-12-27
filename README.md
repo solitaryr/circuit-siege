@@ -509,6 +509,7 @@ html/index.html          the browser game (HTML + CSS + JavaScript, single file)
 tools/update_csp.py      keeps the page's Content-Security-Policy hashes in sync
 LICENSE                  MIT license
 CHANGELOG.md             release history
+AGENTS.md                handoff notes for AI assistants: decisions, conventions, release steps
 python/circuit_siege.py  launcher for the desktop Python / pygame version
 python/circuitsiege/     the Python version's package (see python/README.md)
 python/tests/            its headless test suite (python3 -m unittest discover -s tests)
