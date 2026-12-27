@@ -364,7 +364,11 @@ hints.
 ```
 html/index.html          the browser game (HTML + CSS + JavaScript, single file)
 tools/update_csp.py      keeps the page's Content-Security-Policy hashes in sync
-python/circuit_siege.py  the desktop Python / pygame version (single file)
+LICENSE                  MIT license
+CHANGELOG.md             release history
+python/circuit_siege.py  launcher for the desktop Python / pygame version
+python/circuitsiege/     the Python version's package (see python/README.md)
+python/tests/            its headless test suite (python3 -m unittest discover -s tests)
 python/requirements.txt  its dependencies (pygame, numpy)
 screenshots/             images used in the READMEs
 .github/workflows/       GitHub Pages deployment of html/ (actions pinned to commit SHAs)
@@ -374,8 +378,9 @@ archive/                 reference material (not used by the game, not published
 
 Gameplay tuning (grid size, charge, speeds, wave sizes) lives in constants at
 the top of each version and in `startWave()` / `spawnEnemy()` (browser) or
-`start_wave()` / `spawn_enemy()` (Python). The enemy, palette and pickup tables
-(`ETYPES`, `PALETTES`, `ITEMS`) match between the two versions. If you change
+`start_wave()` / `spawn_enemy()` (Python, in `circuitsiege/game.py`). The enemy,
+palette and pickup tables (`ETYPES`, `PALETTES`, `ITEMS`, in
+`circuitsiege/tables.py` for Python) match between the two versions. If you change
 the balance in one, change it in the other too.
 
 ## Security
@@ -393,3 +398,16 @@ browser's local storage, and it validates both strictly when loading them.
   whose policy doesn't match.
 - **Deployment:** the GitHub Actions workflow uses the minimum permissions and
   pins every action to an exact commit. Dependabot proposes updates weekly.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the history of each release.
+
+## License
+
+Copyright (c) 2026 Galen Johnson.
+
+Circuit Siege is released under the [MIT License](LICENSE). You may use, copy,
+modify and share it, including commercially, as long as the copyright notice
+and license text are kept. The `archive/` folder (reference material for the
+original 1981 game) is not part of this project and is never published.

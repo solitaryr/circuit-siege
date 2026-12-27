@@ -1,0 +1,365 @@
+# Copyright (c) 2026 Galen Johnson
+# SPDX-License-Identifier: MIT
+"""Frame composition, HUD and every screen: title, banners, pause, game over, menus."""
+
+import math
+import random
+
+import pygame
+
+from . import gfx
+from .util import hexc, Obj, rand
+from .grid import H, NY, OY, sx, sy, W
+from .tables import BAD_ITEMS, CYAN, DIM, ETYPES, GOOD_ITEMS, ITEMS, MAGENTA, MAX_AMMO, pal_for, PALETTES, RED, TEXT, TIERS, WHITE, YELLOW
+from .settings import ACTIONS, FIRE_ACT, FIRE_IDS, key_name, MOVE_IDS
+from .gfx import circle, fill_add, line, lines, ngon, rect, rot, text
+
+
+class ScreensMixin:
+    """Frame composition, HUD and every screen: title, banners, pause, game over, menus."""
+
+    # ============================================================
+    #  Rendering
+    # ============================================================
+    def render(self):
+        cv = self.cv
+        world = cv
+        ox = oy = 0
+        if self.shake > 0:
+            ox, oy = rand(-self.shake, self.shake), rand(-self.shake, self.shake)
+        cv.blit(self.boards[(self.cycle - 1) % len(PALETTES)], (ox * gfx.S, oy * gfx.S))
+        if self.board_fade:
+            src = self.board_fade.src.copy()
+            src.set_alpha(int(255 * max(0.0, self.board_fade.t / 1.2)))
+            cv.blit(src, (ox * gfx.S, oy * gfx.S))
+        self._ox, self._oy = ox, oy
+        if self.state != 'title':
+            self.draw_core()
+            self.draw_items()
+            for e in self.enemies:
+                self.draw_enemy(e)
+            for b in self.bullets:
+                self.draw_bullet(b)
+            if self.state == 'play':
+                self.draw_player(self.player, sx(self.player.gx) + ox, sy(self.player.gy) + oy)
+            self.draw_shield()
+            for r in self.rings:
+                a = int(255 * max(0, r.t / 0.6))
+                if r.r > 2:
+                    circle(world, r.color, r.x, r.y, r.r, 4, a)
+        for q in self.particles:
+            a = max(0.0, q.life / q.max)
+            c = tuple(int(v * a) for v in q.color[:3])
+            fill_add(world, c, (q.x - q.size / 2 + ox, q.y - q.size / 2 + oy, q.size, q.size))
+        for f in self.floaters:
+            text(world, f.text, f.x + ox, f.y + oy, 12, f.color, blur=4, alpha=int(255 * min(1, f.t * 2)))
+        self._ox = self._oy = 0
+        self.draw_hud()
+        if self.state == 'title':
+            self.draw_title()
+        if self.demo:
+            text(cv, 'DEMO', W / 2, OY - 18, 18, MAGENTA, blur=6, alpha=int(255 * (0.65 + math.sin(self.time * 4) * 0.35)))
+            if int(self.time * 2) % 2 == 0:
+                band = pygame.Surface((round(340 * gfx.S), round(30 * gfx.S)), pygame.SRCALPHA)
+                band.fill((2, 5, 11, 180))
+                cv.blit(band, ((W / 2 - 170) * gfx.S, (sy(NY - 1) - 50) * gfx.S))
+                text(cv, 'PRESS ANY BUTTON TO PLAY' if self.pad.last_used else 'PRESS ANY KEY TO PLAY',
+                     W / 2, sy(NY - 1) - 35, 16, YELLOW, blur=5)
+        if self.banner and self.state == 'play':
+            a = min(1.0, self.banner.t * 2)
+            band = pygame.Surface((cv.get_width(), round(90 * gfx.S)), pygame.SRCALPHA)
+            band.fill((2, 5, 11, int(153 * a)))
+            cv.blit(band, (0, (H / 2 - 50) * gfx.S))
+            text(cv, self.banner.text, W / 2, H / 2 - 14, 34, CYAN, blur=10, alpha=int(255 * a))
+            text(cv, self.banner.sub, W / 2, H / 2 + 20, 14, MAGENTA, blur=5, alpha=int(255 * a))
+        if self.state == 'gameover':
+            self.draw_game_over()
+        if self.paused:
+            self.overlay(0.6)
+            text(cv, 'PAUSED', W / 2, H / 2, 40, CYAN, blur=10)
+            hint = 'START/A resume  ·  Y how to play  ·  X options' if self.pad.last_used else 'P resume  ·  H help  ·  O options  ·  Q quit to title'
+            text(cv, hint, W / 2, H / 2 + 36, 14, DIM)
+        if self.menu == 'help':
+            self.draw_help()
+        elif self.menu == 'options':
+            self.draw_options()
+        elif self.menu == 'keys':
+            self.draw_keys()
+        if self.toast and self.time < self.toast.until:
+            rect(cv, (2, 6, 14), (W / 2 - 220, 58, 440, 28))
+            rect(cv, (60, 160, 170), (W / 2 - 220, 58, 440, 28), 1)
+            text(cv, self.toast.text, W / 2, 72, 13, CYAN, blur=4)
+
+    def overlay(self, a):
+        o = pygame.Surface(self.cv.get_size(), pygame.SRCALPHA)
+        o.fill((2, 5, 11, int(255 * a)))
+        self.cv.blit(o, (0, 0))
+
+    # ---- HUD / screens ----
+    def draw_hud(self):
+        cv = self.cv
+        rect(cv, (2, 6, 14), (0, 0, W, 50))
+        line(cv, (0, 70, 60), (0, 50), (W, 50))
+        lab = hexc('#6fa8c8')
+        text(cv, 'SCORE', 16, 14, 11, lab, 'left')
+        text(cv, f'{self.score if self.state != "title" else 0:07d}', 16, 32, 18, (232, 255, 255), 'left', blur=4)
+        text(cv, 'HIGH', 150, 14, 11, lab, 'left')
+        text(cv, f'{self.hi:07d}', 150, 32, 18, YELLOW, 'left', blur=3)
+        text(cv, 'WAVE', 284, 14, 11, lab, 'left')
+        text(cv, f'{self.wave:02d}', 284, 32, 18, MAGENTA, 'left', blur=3)
+        text(cv, 'DRONES', 350, 14, 11, lab, 'left')
+        for i in range(min(self.lives if self.state != 'title' else 3, 6)):
+            lines(cv, CYAN, rot(ngon(6, 6, math.pi / 6), 0, 358 + i * 18, 32), 1, True)
+        ax, aw = 476, W - 476 - 16
+        ammo = self.player.ammo
+        low = ammo <= 10 and self.state != 'title'
+        text(cv, 'CHARGE', ax, 14, 11, hexc('#ff6b6b') if low and int(self.time * 4) % 2 else lab, 'left')
+        seg = aw / MAX_AMMO
+        for i in range(MAX_AMMO):
+            c = (hexc('#ff6b6b') if low else CYAN) if i < ammo else (14, 38, 44)
+            rect(cv, c, (ax + i * seg, 26, max(1, seg - 1.5), 12))
+        # footer
+        wi = self.wave_info
+        rem = max(0, wi.total - wi.spawned) + len(self.enemies) if wi else 0
+        foot = hexc('#4f7f9c')
+        text(cv, f'INTRUDERS: {rem}', 16, H - 14, 11, foot, 'left')
+        if self.state != 'title':
+            top = ETYPES[TIERS[self.max_tier() - 1]]
+            text(cv, f'MAX LV {self.max_tier()} {top["name"]} · CYCLE {self.cycle}', 120, H - 14, 11,
+                 pal_for(self.cycle)['enemy_c'][TIERS[self.max_tier() - 1]], 'left')
+        active = [k for k in self.fx if k in ITEMS]
+        if self.state == 'play' and active:
+            x = W - 22
+            for k in sorted(active, key=lambda k: ITEMS[k]['good']):
+                secs = f'{math.ceil(self.fx[k])}s'
+                text(cv, secs, x, H - 14, 11, ITEMS[k]['c'], 'right')
+                self.draw_item(k, x - len(secs) * 7 - 10, H - 14, 0.55)
+                x -= len(secs) * 7 + 30
+        else:
+            if self.pad.last_used:
+                f = 'R-STICK/YXAB fire' if self.cfg['fireMode'] == 'omni' else 'A/RT fire · LB strafe'
+                hint = f'D-PAD move · {f} · START pause · BACK options'
+            else:
+                f = f'{self.group_name(FIRE_IDS)} fire' if self.cfg['fireMode'] == 'omni' else f'{self.act_name("fire")} fire · {self.act_name("strafe")} strafe'
+                hint = f'MOVE {self.group_name(MOVE_IDS)} · {f} · P pause · H help'
+            text(cv, hint, W - 16, H - 14, 11, foot, 'right')
+
+    def draw_title(self):
+        cv = self.cv
+        self.overlay(0.82)
+        flick = 100 if random.random() < 0.03 else 255
+        text(cv, 'CIRCUIT', W / 2, 96, 48, CYAN, blur=12, alpha=flick)
+        text(cv, 'SIEGE', W / 2, 142, 48, MAGENTA, blur=12, alpha=flick)
+        text(cv, 'Patrol the traces. Purge the intruders. Guard the core.', W / 2, 180, 13, TEXT)
+        ly = 218
+        lx = lambda i: W / 2 + (i - 3) * 94
+        self.draw_player(Obj(face='right', inv=0), lx(0), ly, title=True)
+        text(cv, 'YOU', lx(0), ly + 26, 11, CYAN)
+        for i, k in enumerate(TIERS + ['shard']):
+            T = ETYPES[k]
+            self.draw_enemy_at(k, lx(i + 1), ly, i + 1)
+            col = PALETTES[0]['enemy_c'][k]
+            text(cv, T['name'], lx(i + 1), ly + 26, 10, col)
+            text(cv, (f'LV{T["tier"]} ' if T['tier'] else '') + str(T['pts']), lx(i + 1), ly + 38, 10, col)
+
+        def row(kinds, y, gap, title, tcol):
+            text(cv, title, W / 2, y - 24, 11, tcol)
+            for i, k in enumerate(kinds):
+                x = W / 2 + (i - (len(kinds) - 1) / 2) * gap
+                I = ITEMS[k]
+                self.draw_item(k, x, y, 0.75)
+                text(cv, I['name'], x, y + 19, 10, I['c'])
+                text(cv, I['tag'], x, y + 31, 9, DIM)
+        row(GOOD_ITEMS, 306, 98, '- BONUSES -', hexc('#7fffb0'))
+        row(BAD_ITEMS, 386, 112, '- HAZARDS: avoid them or shoot them -', hexc('#ff6b6b'))
+        omni = self.cfg['fireMode'] == 'omni'
+        cy = 446
+        if self.pad.last_used:
+            text(cv, 'MOVE: D-PAD / LEFT STICK   ·   ' + ('FIRE: RIGHT STICK or Y X A B' if omni else 'FIRE: A / RT  ·  STRAFE: LB'), W / 2, cy, 13, TEXT)
+            text(cv, 'Y  HOW TO PLAY        X  OPTIONS', W / 2, cy + 26, 14, MAGENTA, blur=4)
+        else:
+            fire = f'FIRE: {self.group_name(FIRE_IDS)}' if omni else f'FIRE: {self.act_name("fire")}  ·  STRAFE: {self.act_name("strafe")}'
+            text(cv, f'MOVE: {self.group_name(MOVE_IDS)}   ·   ' + fire, W / 2, cy, 13, TEXT)
+            text(cv, 'H  HOW TO PLAY        O  OPTIONS        ESC  QUIT', W / 2, cy + 26, 14, MAGENTA, blur=4)
+        if int(self.time * 2) % 2 == 0:
+            text(cv, 'PRESS START' if self.pad.last_used else 'PRESS ENTER', W / 2, cy + 66, 22, YELLOW, blur=8)
+        if self.pad.connected:
+            text(cv, 'CONTROLLER READY', W / 2, cy + 92, 11, CYAN)
+        text(cv, '\u00a9 2026 GALEN JOHNSON \u00b7 MIT LICENSE', W / 2, H - 34, 10, hexc('#4f7f9c'))
+
+    def draw_game_over(self):
+        cv = self.cv
+        self.overlay(0.75)
+        text(cv, 'SYSTEM COMPROMISED', W / 2, H / 2 - 92, 36, RED, blur=10)
+        text(cv, f'FINAL SCORE {self.score}', W / 2, H / 2 - 46, 20, (232, 255, 255), blur=4)
+        if self.score >= self.hi and self.score > 0:
+            text(cv, 'NEW HIGH SCORE!', W / 2, H / 2 - 18, 16, YELLOW, blur=5)
+        ready = self.time >= self.go_ready_at
+        for i, c in enumerate(['CONTINUE', 'RESTART', 'TITLE SCREEN']):
+            y = H / 2 + 26 + i * 38
+            sel = i == self.go_idx
+            if sel:
+                rect(cv, (8, 28, 34), (W / 2 - 130, y - 16, 260, 32))
+                rect(cv, (60, 150, 165), (W / 2 - 130, y - 16, 260, 32), 1)
+            text(cv, ('> ' if sel else '  ') + c + (' <' if sel else '  '), W / 2, y, 20, YELLOW if sel else DIM,
+                 blur=5 if sel else 0, alpha=255 if ready else 100)
+        what = [f'Replay wave {self.wave} (cycle {self.cycle}) with 3 drones. Score resets to 0.',
+                'Start a new game from wave 1.', 'Return to the title screen.'][self.go_idx]
+        text(cv, what, W / 2, H / 2 + 140, 13, (232, 255, 255))
+        text(cv, 'D-PAD select  ·  A confirm  ·  B title screen' if self.pad.last_used
+             else 'UP/DOWN select  ·  ENTER confirm  ·  ESC title screen', W / 2, H / 2 + 168, 13, DIM)
+
+    def panel(self, title):
+        self.overlay(1)
+        rect(self.cv, (0, 90, 74), (24, 20, W - 48, H - 40), 2, border_radius=10)
+        text(self.cv, title, W / 2, 50, 28, CYAN, blur=8)
+
+    def draw_help(self):
+        cv = self.cv
+        self.panel('HOW TO PLAY')
+        L, C, HD, K = 52, TEXT, MAGENTA, YELLOW
+        y = [88]
+
+        def head(s):
+            text(cv, s, L, y[0], 14, HD, 'left', blur=3)
+            y[0] += 22
+
+        def line(s, c=C):
+            text(cv, s, L + 12, y[0], 12, c, 'left')
+            y[0] += 19
+
+        if self.help_page == 0:
+            head('GOAL')
+            line('Intruder programs warp onto the circuit board. Purge every one to secure')
+            line('the board and advance to the next wave. Lose all your drones and it is over.')
+            y[0] += 8
+            head('CONTROLS')
+            omni = self.cfg['fireMode'] == 'omni'
+            line(f'Move ............ {self.group_name(MOVE_IDS)}  (you can only travel along traces)', K)
+            line(f'Fire, OMNI mode .. {self.group_name(FIRE_IDS)} = shoot up / left / down / right' + ('  [ACTIVE]' if omni else ''), K if omni else C)
+            line(f'Fire, FACING mode  {self.act_name("fire")} shoots where you face, {self.act_name("strafe")} strafes' + ('' if omni else '  [ACTIVE]'), C if omni else K)
+            line('P/Esc pause · Q quit (title/pause) · M sfx · N music · H help · O options')
+            line('Gamepad: D-pad/L-stick move · OMNI: R-stick or Y X A B fire · FACING: A/RT')
+            line('  fire, LB strafe · START pause · BACK options · A confirm · B back')
+            line('Shots only travel along traces. A cross-lane shot fires at the next junction.')
+            y[0] += 8
+            head('SURVIVAL')
+            line('Your drone holds 40 charge (shots). Drive over the CORE at the board center')
+            line('to refill it; the core then needs 6 seconds to recharge itself.')
+            line('Shoot enemy bolts out of the air (+25). Grab bonuses; avoid or shoot hazards.')
+            line('Wave bonus = charge left x10 + wave x200. Extra drone every 10,000 points.')
+        elif self.help_page == 1:
+            head('INTRUDERS')
+            rows = [('glitch', 'Basic intruder. Fires along lanes when lined up with you.'),
+                    ('spectre', 'Phases out every few seconds: shots pass through it.'),
+                    ('sentinel', 'Slow, heavy turret. Fires forward and backward at once.'),
+                    ('daemon', 'Fast hunter with high-velocity bolts.'),
+                    ('corruptor', 'Rapid fire. Top of the ladder: splits into two Shards.'),
+                    ('shard', 'Corruptor fragment. Fast; never shoots, never replaced.')]
+            ex = L + 24
+            for i, (k, desc) in enumerate(rows):
+                T = ETYPES[k]
+                self.draw_enemy_at(k, ex, y[0] + 4, i + 1)
+                lab = (f'LV{T["tier"]}' if T['tier'] else '   ') + ' ' + T['name'].ljust(10) + str(T['pts']).rjust(4)
+                text(cv, lab, ex + 24, y[0] + 4, 12, PALETTES[0]['enemy_c'][k], 'left')
+                text(cv, desc, ex + 186, y[0] + 4, 11, TEXT, 'left')
+                y[0] += 31
+            y[0] += 6
+            head('REPLACEMENT & CYCLES')
+            line('Destroy an intruder and ONE replacement of the next level warps in:')
+            line('GLITCH > SPECTRE > SENTINEL > DAEMON > CORRUPTOR', K)
+            line('Waves follow the ladder: wave 1 tops out at Glitch ... wave 5 at Corruptor.')
+            line('Wave 6 starts over at Glitch in CYCLE 2, wave 11 in cycle 3, and so on. Every')
+            line('intruder takes as many hits as its cycle, and points are multiplied by it.')
+            y[0] += 4
+            for i, pl in enumerate(PALETTES):
+                cx = L + 40 + i * 145
+                self.draw_enemy_at('daemon', cx, y[0] + 8, i, cycle=i + 1)
+                text(cv, pl['name'], cx + 22, y[0] + 2, 11, pl['enemy_c']['glitch'], 'left')
+                text(cv, f'CYCLE {i + 1} · {i + 1} HIT{"S" if i else ""}', cx + 22, y[0] + 15, 10, DIM, 'left')
+        else:
+            def lst(kinds):
+                for k in kinds:
+                    I = ITEMS[k]
+                    self.draw_item(k, L + 30, y[0] + 4, 0.85)
+                    text(cv, I['name'].ljust(8), L + 52, y[0] + 4, 12, I['c'], 'left')
+                    text(cv, I['info'], L + 130, y[0] + 4, 11, TEXT, 'left')
+                    y[0] += 27
+            head('BONUSES')
+            lst(GOOD_ITEMS)
+            y[0] += 4
+            head('HAZARDS')
+            lst(BAD_ITEMS)
+            y[0] += 6
+            line('Pickups appear at random junctions and vanish after 8 seconds (they blink')
+            line('first). Shoot a hazard to destroy it (+25); shots pass over bonuses.')
+            line('Timed effects show in the bottom-right corner and end if you lose a drone.')
+        text(cv, f'PAGE {self.help_page + 1}/3  ·  LEFT/RIGHT turn page', W / 2, H - 64, 12, DIM)
+        if int(self.time * 2) % 2 == 0:
+            text(cv, 'ESC / H / ENTER TO RETURN', W / 2, H - 42, 14, YELLOW, blur=4)
+
+    def draw_options(self):
+        cv = self.cv
+        self.panel('OPTIONS')
+        for i, label in enumerate(self.OPTIONS):
+            y = 112 + i * 60
+            sel = i == self.opt_idx
+            if sel:
+                rect(cv, (8, 26, 32), (60, y - 22, W - 120, 56))
+                rect(cv, (50, 125, 135), (60, y - 22, W - 120, 56), 1)
+            if label == 'BACK':
+                text(cv, 'BACK', W / 2, y + 6, 18, YELLOW if sel else DIM, blur=5 if sel else 0)
+                continue
+            text(cv, label, 84, y, 18, WHITE if sel else DIM, 'left')
+            text(cv, self.option_value(i), W - 84, y, 18, YELLOW if sel else TEXT, 'right', blur=5 if sel else 0)
+            text(cv, self.option_desc(i), 84, y + 22, 12, hexc('#6f93ab'), 'left')
+        text(cv, 'UP/DOWN select  ·  LEFT/RIGHT/ENTER change  ·  ESC back', W / 2, H - 60, 13, DIM)
+        text(cv, 'Settings are saved automatically.', W / 2, H - 40, 12, hexc('#4f7f9c'))
+
+    def draw_keys(self):
+        cv = self.cv
+        self.panel('CONTROLS')
+        omni = self.cfg['fireMode'] == 'omni'
+        col_x, cell_w = [400, 560], 140
+
+        def row_y(i):
+            return 126 + i * 30 + (8 if i >= 4 else 0) + (8 if i >= 8 else 0) + (12 if i >= len(ACTIONS) else 0)
+        lab = hexc('#6fa8c8')
+        text(cv, 'ACTION', 72, 96, 12, lab, 'left')
+        text(cv, 'PRIMARY', col_x[0], 96, 12, lab)
+        text(cv, 'ALTERNATE', col_x[1], 96, 12, lab)
+        dim = hexc('#3f6076')
+        for i, (a, label) in enumerate(ACTIONS):
+            y = row_y(i)
+            sel = i == self.key_row
+            inactive = (omni and a in ('fire', 'strafe')) or (not omni and a in FIRE_ACT)
+            if sel:
+                rect(cv, (8, 22, 28), (56, y - 13, W - 112, 26))
+            ks = self.cfg['keys'][a]
+            text(cv, label, 72, y, 14, WHITE if sel else dim if inactive else TEXT, 'left')
+            if inactive:
+                text(cv, '(facing mode)' if omni else '(omni mode)', 214, y, 11, dim, 'left')
+            elif not ks[0] and not ks[1]:
+                text(cv, 'NO KEY!', 214, y, 11, hexc('#ff6b6b'), 'left')
+            for c in range(2):
+                cell_sel = sel and c == self.key_col
+                if cell_sel:
+                    rect(cv, YELLOW if self.capturing else (70, 180, 195), (col_x[c] - cell_w / 2, y - 11, cell_w, 23), 1)
+                if cell_sel and self.capturing:
+                    if int(self.time * 3) % 2 == 0:
+                        text(cv, 'PRESS A KEY', col_x[c], y, 13, YELLOW, blur=4)
+                else:
+                    text(cv, key_name(ks[c]), col_x[c], y, 14, (YELLOW if cell_sel else (232, 255, 255)) if ks[c] else dim)
+        for k, label in enumerate(['RESET TO DEFAULTS', 'BACK']):
+            i = len(ACTIONS) + k
+            y = row_y(i)
+            sel = i == self.key_row
+            if sel:
+                rect(cv, (8, 22, 28), (56, y - 13, W - 112, 26))
+            text(cv, label, W / 2, y, 15, YELLOW if sel else DIM, blur=4 if sel else 0)
+        if self.key_msg and self.time < self.key_msg.until:
+            text(cv, self.key_msg.text, W / 2, H - 82, 13, hexc('#ff6b6b') if self.key_msg.bad else YELLOW, blur=3)
+        text(cv, 'Press the key to assign  ·  ESC cancel  ·  DEL clear slot' if self.capturing
+             else 'UP/DOWN action  ·  LEFT/RIGHT slot  ·  ENTER assign  ·  DEL clear  ·  ESC back', W / 2, H - 58, 12, DIM)
+        text(cv, 'Reserved: Esc Enter P Q H O M N F11 · arrows always navigate menus · pad layout fixed',
+             W / 2, H - 38, 11, hexc('#4f7f9c'))

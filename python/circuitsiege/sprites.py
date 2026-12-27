@@ -1,0 +1,225 @@
+# Copyright (c) 2026 Galen Johnson
+# SPDX-License-Identifier: MIT
+"""Drawing of the drone, intruders, bolts, core, pickups and shield."""
+
+import math
+import random
+
+from .util import Obj, rand, TAU
+from .grid import ANG, CELL, CX, CY, OX, OY, sx, sy
+from .tables import CORE_CD, CYAN, ITEMS, pal_for, SPECTRE_CYCLE, SPECTRE_SOLID, WHITE
+from .gfx import arc, circle, glow, line, lines, ngon, poly, rect, rot, text
+
+
+class SpritesMixin:
+    """Drawing of the drone, intruders, bolts, core, pickups and shield."""
+
+    # ---- sprites ----
+    def draw_player(self, p, x, y, title=False):
+        if not title and p.inv > 0 and int(self.time * 12) % 2 == 0:
+            return
+        cv = self.cv
+        a = ANG[p.face]
+        glow(cv, x, y, CYAN, 22, 0.35)
+        hexp = rot(ngon(6, 11, math.pi / 6), a, x, y)
+        poly(cv, CYAN, hexp, 0, 46)
+        lines(cv, CYAN, hexp, 2, True)
+        poly(cv, (232, 255, 255), rot([(15, 0), (7, -4), (7, 4)], a, x, y))
+        circle(cv, WHITE, x, y, 3 + math.sin(self.time * 8) * 0.8)
+
+    def draw_enemy_at(self, kind, x, y, seed, cycle=1):
+        e = Obj(type=kind, gx=(x - OX) / CELL, gy=(y - OY) / CELL, warp=0, seed=seed, hp=1, max_hp=1,
+                phase_t=0.0, phased=False, morph=0.0, cycle=cycle)
+        self.draw_enemy(e, decorate=False)
+
+    def draw_enemy(self, e, decorate=True):
+        cv = self.cv
+        x, y = sx(e.gx) + self._ox, sy(e.gy) + self._oy
+        pal = pal_for(e.cycle or 1)
+        C = pal['enemy_c'][e.type]
+        if e.warp > 0:
+            k = e.warp / 0.9
+            for r in range(3):
+                circle(cv, C, x, y, 4 + (k * 26 + r * 7) % 26, 2, int(255 * (1 - k)))
+            return
+        t = self.time + e.seed
+        if e.morph > 0:
+            k = e.morph / 0.45
+            circle(cv, C, x, y, 10 + (1 - k) * 18, 2, int(255 * k))
+        if e.type == 'glitch':
+            jx = rand(-3, 3) if random.random() < 0.15 else 0
+            jy = rand(-2, 2) if random.random() < 0.15 else 0
+            a = math.pi / 4 + math.sin(t * 3) * 0.15
+            sq = lambda ox_, oy_, s: rot([(ox_, oy_), (ox_ + s, oy_), (ox_ + s, oy_ + s), (ox_, oy_ + s)], a, x, y)
+            poly(cv, pal['enemy_c']['alt'], sq(-9 + jx - 2, -9 + jy, 18), 0, 128)
+            poly(cv, C, sq(-9 + jx + 1, -9 + jy, 18), 0, 230)
+            poly(cv, (0, 0, 0), sq(-4, -4, 8), 0, 216)
+            sl = int(t * 20) % 18
+            poly(cv, pal_for(self.cycle)['bg_c'], rot([(-10, -9 + sl), (10, -9 + sl), (10, -7 + sl), (-10, -7 + sl)], a, x, y))
+            poly(cv, WHITE, sq(-1.5, -1.5, 3))
+        elif e.type == 'corruptor':
+            glow(cv, x, y, C, 22, 0.3)
+            pts = [(math.cos(i * math.pi / 8) * (6 if i % 2 else 14 + math.sin(t * 10 + i) * 2),
+                    math.sin(i * math.pi / 8) * (6 if i % 2 else 14 + math.sin(t * 10 + i) * 2)) for i in range(16)]
+            poly(cv, C, rot(pts, t * 4, x, y))
+            circle(cv, (0, 0, 0), x, y, 4, 0, 204)
+            circle(cv, WHITE, x, y, 1.6)
+        elif e.type == 'spectre':
+            if e.phased:
+                ga = int(255 * (0.15 + (0.1 if math.sin(t * 40) > 0 else 0)))
+            elif e.phase_t % SPECTRE_CYCLE > SPECTRE_SOLID - 0.4:
+                ga = 140
+            else:
+                ga = 255
+            if ga == 255:
+                glow(cv, x, y, C, 20, 0.3)
+            a0 = t * 2.2
+            eq = [(math.cos(a0 + k * math.pi / 2) * 12 + x, math.sin(a0 + k * math.pi / 2) * 4 + y, math.sin(a0 + k * math.pi / 2)) for k in range(4)]
+            poly(cv, C, [(x, y - 15), (x + 12, y), (x, y + 15), (x - 12, y)], 0, int(ga * 0.22))
+            segs = []
+            for ex, ey, _ in eq:
+                segs += [((x, y - 15), (ex, ey)), ((ex, ey), (x, y + 15))]
+            for i in range(4):
+                segs.append(((eq[i][0], eq[i][1]), (eq[(i + 1) % 4][0], eq[(i + 1) % 4][1])))
+            if ga >= 255:
+                for a_, b_ in segs:
+                    line(cv, C, a_, b_, 2)
+                for ex, ey, d in eq:
+                    if d > -0.2:
+                        rect(cv, WHITE, (ex - 1.5, ey - 1.5, 3, 3))
+                rect(cv, WHITE, (x - 1.5, y - 16.5, 3, 3))
+                rect(cv, WHITE, (x - 1.5, y + 13.5, 3, 3))
+            else:
+                for a_, b_ in segs:          # translucent while phased
+                    line(cv, C, a_, b_, 2, alpha=ga)
+        elif e.type == 'sentinel':
+            glow(cv, x, y, C, 22, 0.3)
+            lines(cv, C, rot(ngon(6, 13), t * 0.8, x, y), 4, True)
+            poly(cv, C, rot(ngon(6, 7.5), t * 0.8, x, y), 0, 140)
+            a = t * 0.8 - t * 2.4
+            poly(cv, WHITE, rot([(-1.5, -6), (1.5, -6), (1.5, 6), (-1.5, 6)], a, x, y))
+            poly(cv, WHITE, rot([(-6, -1.5), (6, -1.5), (6, 1.5), (-6, 1.5)], a, x, y))
+        elif e.type == 'daemon':
+            glow(cv, x, y, C, 28, 0.35)
+            for k in range(2):
+                poly(cv, C, rot([(math.cos(k * math.pi / 3 + i * TAU / 3) * 16, math.sin(k * math.pi / 3 + i * TAU / 3) * 16) for i in range(3)], t * 2, x, y))
+            circle(cv, (10, 0, 4), x, y, 6.5)
+            glow(cv, x, y, pal['eye_c'], 10, 0.5)
+            circle(cv, pal['eye_c'], x, y, 3 + math.sin(t * 9) * 0.8)
+        else:  # shard
+            glow(cv, x, y, C, 16, 0.3)
+            poly(cv, C, rot([(8, 0), (-5, 6), (-2, 0), (-5, -6)], -t * 9, x, y))
+        if not decorate:
+            return
+        if self.state != 'title' and not self.menu and self.fx_on('freeze'):
+            rect(cv, (191, 244, 255), (x - 15.5, y - 15.5, 31, 31), 1)
+        elif self.state != 'title' and self.fx_on('frenzy') and int(self.time * 12 + e.seed) % 2:
+            circle(cv, (255, 64, 64), x, y, 17, 1, 180)
+        if e.max_hp > 1:
+            n, w = e.max_hp, 5
+            x0 = x - (n - 1) * w / 2
+            py = y - (23 if e.type == 'daemon' else 20)
+            for i in range(n):
+                if i < e.hp:
+                    rect(cv, C, (x0 + i * w - 1.5, py - 1.5, 3, 3))
+                else:
+                    rect(cv, (70, 70, 80), (x0 + i * w - 1.5, py - 1.5, 3, 3))
+
+    def draw_bullet(self, b):
+        cv = self.cv
+        x, y = sx(b.gx) + self._ox, sy(b.gy) + self._oy
+        if b.owner == 'p':
+            glow(cv, x, y, CYAN, 12, 0.4)
+            line(cv, (216, 255, 255), (x - b.dx * 12, y - b.dy * 12), (x + b.dx * 4, y + b.dy * 4), 3)
+        elif b.fast:
+            glow(cv, x, y, b.color, 12, 0.45)
+            line(cv, b.color, (x, y), (x - b.dx * 14, y - b.dy * 14), 3)
+            circle(cv, WHITE, x, y, 3.5)
+        else:
+            glow(cv, x, y, b.color, 10, 0.4)
+            circle(cv, b.color, x, y, 3.5)
+            circle(cv, b.color, x - b.dx * 6, y - b.dy * 6, 2.5, 0, 90)
+
+    def draw_core(self):
+        cv = self.cv
+        x, y = sx(CX) + self._ox, sy(CY) + self._oy
+        if self.fx_on('lockout'):
+            c = (255, 64, 64)
+            rect(cv, c, (x - 10, y - 10, 20, 20), 2)
+            line(cv, c, (x - 6, y - 6), (x + 6, y + 6), 2)
+            line(cv, c, (x + 6, y - 6), (x - 6, y + 6), 2)
+            arc(cv, c, x, y, 15, -math.pi / 2, -math.pi / 2 + self.fx['lockout'] / ITEMS['lockout']['dur'] * TAU)
+        elif self.core.ready:
+            pulse = 1 + math.sin(self.time * 4) * 0.12
+            glow(cv, x, y, CYAN, 26, 0.35)
+            lines(cv, CYAN, rot([(-10 * pulse, -10 * pulse), (10 * pulse, -10 * pulse), (10 * pulse, 10 * pulse), (-10 * pulse, 10 * pulse)], self.time * 1.2, x, y), 2, True)
+            lines(cv, CYAN, rot([(-7, -7), (7, -7), (7, 7), (-7, 7)], -self.time * 1.2, x, y), 1, True, 128)
+            circle(cv, CYAN, x, y, 3.5, 0, 150)
+        else:
+            k = 1 - self.core.cd / CORE_CD
+            rect(cv, (30, 70, 80), (x - 10, y - 10, 20, 20), 2)
+            if k > 0.01:
+                arc(cv, CYAN, x, y, 14, -math.pi / 2, -math.pi / 2 + k * TAU)
+
+    def draw_item(self, kind, x, y, sc=1.0):
+        cv = self.cv
+        I = ITEMS[kind]
+        C = I['c']
+        glow(cv, x, y, C, 18 * sc, 0.3)
+        if I['good']:
+            circle(cv, C, x, y, 11 * sc, 0, 51)
+            circle(cv, C, x, y, 11 * sc, 2)
+        else:
+            dia = [(x, y - 13 * sc), (x + 13 * sc, y), (x, y + 13 * sc), (x - 13 * sc, y)]
+            poly(cv, C, dia, 0, 51)
+            poly(cv, C, dia, 2)
+        G = C if I['good'] else (255, 214, 214)
+        P = lambda pts: [(x + px * sc, y + py * sc) for px, py in pts]
+        lw = max(1, round(1.6 * sc))
+        if kind == 'data':
+            text(cv, '$', x, y + 1, max(7, round(13 * sc)), G)
+        elif kind == 'shield':
+            lines(cv, G, P([(0, -7), (6, -4), (5, 3), (0, 7), (-5, 3), (-6, -4)]), lw, True)
+        elif kind == 'rapid':
+            poly(cv, G, P([(2, -8), (-4, 1), (0, 1), (-2, 8), (4, -1), (0, -1)]))
+        elif kind == 'freeze':
+            for i in range(3):
+                a = i * math.pi / 3
+                line(cv, G, (x + math.cos(a) * 7 * sc, y + math.sin(a) * 7 * sc), (x - math.cos(a) * 7 * sc, y - math.sin(a) * 7 * sc), lw)
+        elif kind == 'emp':
+            circle(cv, G, x, y, 2.2 * sc)
+            for r, s in ((6, 0.6), (8.5, 0.5)):
+                arc(cv, G, x, y, r * sc, -s, s, lw)
+                arc(cv, G, x, y, r * sc, math.pi - s, math.pi + s, lw)
+        elif kind == 'life':
+            text(cv, '1UP', x, y + 1, max(6, round(8 * sc)), G)
+        elif kind == 'drain':
+            rect(cv, G, (x - 6 * sc, y - 3.5 * sc, 11 * sc, 7 * sc), lw)
+            rect(cv, G, (x + 5 * sc, y - 1.5 * sc, 2 * sc, 3 * sc))
+            rect(cv, G, (x - 4.5 * sc, y - 2 * sc, 3 * sc, 4 * sc))
+        elif kind == 'slug':
+            lines(cv, G, P([(-4.5, -6), (4.5, -6), (-4.5, 6), (4.5, 6)]), lw, True)
+        elif kind == 'frenzy':
+            lines(cv, G, P([(-6, -5), (-1, 0), (-6, 5)]), lw)
+            lines(cv, G, P([(0, -5), (5, 0), (0, 5)]), lw)
+        elif kind == 'lockout':
+            rect(cv, G, (x - 4.5 * sc, y - 1 * sc, 9 * sc, 7 * sc))
+            arc(cv, G, x, y - 1 * sc, 3.5 * sc, math.pi, TAU, lw)
+
+    def draw_items(self):
+        for it in self.items:
+            if it.t < 2 and int(self.time * 10) % 2:
+                continue
+            self.draw_item(it.kind, sx(it.gx) + self._ox, sy(it.gy) + math.sin(self.time * 5 + it.gx) * 2 + self._oy)
+
+    def draw_shield(self):
+        if not self.fx_on('shield') or self.state != 'play':
+            return
+        if self.fx['shield'] < 2 and int(self.time * 10) % 2:
+            return
+        x, y = sx(self.player.gx) + self._ox, sy(self.player.gy) + self._oy
+        C = ITEMS['shield']['c']
+        pts = rot(ngon(6, 21), self.time * 1.5, x, y)
+        glow(self.cv, x, y, C, 30, 0.25)
+        poly(self.cv, C, pts, 0, 31)
+        lines(self.cv, C, pts, 2, True)

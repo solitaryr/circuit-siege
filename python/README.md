@@ -126,16 +126,50 @@ Delete that file to reset everything.
 
 ## Code layout
 
-The whole game is in `circuit_siege.py`, in the same order as the browser
-version:
+`circuit_siege.py` is a small launcher, and the game lives in the
+`circuitsiege/` package. You can also start it with `python -m circuitsiege`
+from this folder. Modules are listed lowest level first; each module only
+imports modules above it in the list.
 
-| Section | What's there |
+| Module | What's there |
 |---|---|
-| Geometry and movement | grid constants, lane movement (`step_move`) |
-| Intruders, cycles, palettes, pickups | `TIERS`, `ETYPES`, `PALETTES`, `ITEMS`: the balance tables |
-| Settings | key bindings, config file load and save |
-| Audio | sound-effect synthesis and the music renderer |
-| Drawing helpers | text with glow, translucent shapes, board pre-rendering |
-| Gamepad | SDL controller and joystick reading |
-| `Game` | game state, update, input handling, all the screens |
-| `main()` | window, scaling, fullscreen, main loop |
+| `util.py` | small shared helpers: random range, colour parsing, the `Obj` attribute bag, the `--debug-input` log |
+| `grid.py` | board geometry and lane movement (`step_move`, `can_go`, `can_fire`) |
+| `tables.py` | **the balance tables**: `TIERS`, `ETYPES`, `PALETTES`, `ITEMS`, gameplay constants, colours. They match the browser version. |
+| `settings.py` | key bindings, defaults and reserved keys, loading and saving the settings file |
+| `audio.py` | sound-effect synthesis and the procedural music renderer |
+| `gfx.py` | scaled drawing helpers and board rendering. Read the render scale as `gfx.S`, since it changes when the window resizes. |
+| `pads.py` | gamepad detection, calibration and reading |
+| `sprites.py` | `SpritesMixin`: drawing the drone, intruders, bolts, core, pickups and shield |
+| `screens.py` | `ScreensMixin`: frame composition, HUD, title, banners, pause, game over, menus |
+| `controls.py` | `InputMixin`: keyboard, menus, options, key remapping, gamepad input |
+| `demo.py` | `DemoMixin`: attract mode and its pilot |
+| `game.py` | `Game`: state, rules, waves, intruders, pickups, player, update loop (combines the mixins) |
+| `app.py` | window, render-scale choice, fullscreen, main loop |
+
+## Tests
+
+```sh
+cd python
+python3 -m unittest discover -s tests      # or: pytest tests
+```
+
+The tests run headless. They use dummy video and audio drivers and a temporary
+settings folder, so they never open a window, make a sound, or touch your real
+settings. They cover:
+
+- lane movement and firing rules
+- waves, levels, cycles, replacement and scoring
+- every bonus and hazard
+- tap memory and cross-lane shots
+- key remapping
+- the game over menu and quitting
+- gamepad stuck-input filtering
+- settings validation
+- demo mode
+- rendering every screen at two scales
+- audio synthesis
+
+## License
+
+Copyright (c) 2026 Galen Johnson. MIT License: see [LICENSE](../LICENSE).

@@ -1,8 +1,9 @@
 <!DOCTYPE html>
+<!-- Circuit Siege. Copyright (c) 2026 Galen Johnson. SPDX-License-Identifier: MIT (see LICENSE). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JAMut3cQ+WxGZ7YQVKty6TCLzHCDjRh0CLTboNADTaw='; style-src 'sha256-aZZ/Cd1ITVP7d2IMdrBO4ddvi3ZJKnRP0VPHNzw0uPA='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-uDzp/RwXqaxZXgLmvnCLWnj0qCgekFLVYFX7+iEjbMg='; style-src 'sha256-aZZ/Cd1ITVP7d2IMdrBO4ddvi3ZJKnRP0VPHNzw0uPA='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -82,6 +83,7 @@
 "use strict";
 // ============================================================
 //  CIRCUIT SIEGE — an original lane-grid arcade shooter
+//  Copyright (c) 2026 Galen Johnson. MIT License (see LICENSE).
 //  You are a security drone patrolling the traces of a circuit
 //  board. Glitch programs warp in from the edges. Shoot along
 //  the traces, recharge at the central core, survive the waves.
@@ -2019,6 +2021,7 @@ function drawTitle() {
   }
   if (Math.floor(time * 2) % 2 === 0) text({ touch: 'TAP TO START', pad: 'PRESS START', kb: 'PRESS ENTER' }[inputMode()], W / 2, cy + 66, 22, '#ffe14d', 'center', 12);
   if (pad.connected) text('CONTROLLER READY', W / 2, cy + 92, 11, '#5cf2ff');
+  text('\u00a9 2026 GALEN JOHNSON \u00b7 MIT LICENSE', W / 2, H - 34, 10, '#4f7f9c');
 }
 
 function drawEnemyAt(type, x, y, seed) {

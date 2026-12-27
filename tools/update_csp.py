@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Galen Johnson
+# SPDX-License-Identifier: MIT
 """
 Keep the Content-Security-Policy of html/index.html in sync with its inline code.
 
