@@ -19,7 +19,7 @@ class InputMixin:
         if self.state in ('play', 'dying'):
             self.paused = True
 
-    OPTIONS = ['FIRE MODE', 'CONTROLS', 'MUSIC', 'SOUND FX', 'QUIT GAME', 'BACK']
+    OPTIONS = ['FIRE MODE', 'CONTROLS', 'MUSIC', 'SOUND FX', 'HIGH SCORES', 'QUIT GAME', 'BACK']
 
     def option_value(self, i):
         c = self.cfg
@@ -28,6 +28,7 @@ class InputMixin:
             'CONFIGURE >',
             f'< {MUSIC_NAMES[c["music"]]} >',
             '< ON >' if c['sound'] else '< OFF >',
+            'VIEW >',
             'ENTER >',
             '',
         ][i]
@@ -40,6 +41,7 @@ class InputMixin:
             'Assign keys for movement and firing directions.',
             'Background music volume. N toggles music in-game.',
             'Synthesized sound effects. M toggles this in-game.',
+            'The top 10 scores with initials.',
             'Close Circuit Siege (settings and high score are saved).',
             '',
         ][i]
@@ -58,8 +60,11 @@ class InputMixin:
             c['sound'] = not c['sound']
         elif i == 4:
             if d == 0:
-                self.quit = True
+                self.menu, self.menu_t, self.score_highlight = 'scores', 0.0, -1
         elif i == 5:
+            if d == 0:
+                self.quit = True
+        elif i == 6:
             self.menu = None
 
     def keys_menu_key(self, code, name, d):
@@ -118,6 +123,10 @@ class InputMixin:
         if self.menu == 'keys':
             self.keys_menu_key(code, name, d)
             return
+        if self.menu == 'scores':                  # any key except a direction closes the table
+            if not d:
+                self.menu, self.score_highlight, self.menu_t = None, -1, 0.0
+            return
         if code == 'Escape' or (self.menu == 'help' and code in ('KeyH', 'Enter')) or (self.menu == 'options' and code == 'KeyO'):
             self.menu = None
             return
@@ -132,7 +141,7 @@ class InputMixin:
         elif d == 'down':
             self.opt_idx = (self.opt_idx + 1) % n
         elif d in ('left', 'right') or code in ('Enter', 'Space'):
-            if self.OPTIONS[self.opt_idx] in ('BACK', 'QUIT GAME') and d in ('left', 'right'):
+            if self.OPTIONS[self.opt_idx] in ('BACK', 'QUIT GAME', 'HIGH SCORES') and d in ('left', 'right'):
                 return
             self.option_toggle(self.opt_idx, -1 if d == 'left' else 1 if d == 'right' else 0)
             self.save()
@@ -162,6 +171,10 @@ class InputMixin:
         if self.menu:
             if not repeat:
                 self.menu_key(code, name, d)
+            return
+        if self.state == 'initials':
+            if not repeat or self.ARROWS.get(code):
+                self.initials_key(code, name)
             return
         if self.state == 'gameover' and self.game_over_key(code, d, repeat):
             return
@@ -327,7 +340,7 @@ class InputMixin:
             if pressed('b'):
                 self.handle_key_down('Escape')
             return
-        if self.menu or self.state == 'gameover':
+        if self.menu or self.state in ('gameover', 'initials'):
             if move:
                 if move != pd.nav_dir:
                     pd.nav_dir, pd.nav_t = move, 0.4
@@ -339,6 +352,12 @@ class InputMixin:
                         self.handle_key_down(NAV_CODE[move])
             else:
                 pd.nav_dir = None
+        if self.state == 'initials':
+            if pressed('a') or pressed('start'):
+                self.handle_key_down('Enter')
+            if pressed('b'):
+                self.handle_key_down('Backspace', 'backspace')
+            return
         if self.menu:
             if pressed('a'):
                 self.handle_key_down('Enter')

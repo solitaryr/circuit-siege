@@ -8,7 +8,7 @@ import random
 
 from .util import dbg, DEBUG_INPUT, hexc, is_int, Obj, rand, TAU
 from .grid import at_node, can_fire, can_go, CX, CY, DIR_LIST, DIRS, dist, NX, NY, OPP, step_move, sx, sy
-from .tables import CORE_CD, CYAN, DEMO_IDLE, ecolor, ETYPES, HIT_PTS, ITEM_LIFE, ITEMS, MAX_AMMO, MAX_ITEMS, MAX_MINES, MINE_ARM, MINE_HITS, MINE_RADIUS, LAY_MIN, LAY_MAX, EMINE_ARM, EMINE_PTS, MAX_EMINES, EMINE_COLOR, MAX_PLAYER_SHOTS, MUSIC_LEVELS, pal_for, PALETTES, SPECTRE_CYCLE, SPECTRE_SOLID, TIERS, WHITE
+from .tables import CORE_CD, CYAN, DEMO_IDLE, MAX_SCORES, SHIELD_RAM_CD, ecolor, ETYPES, HIT_PTS, ITEM_LIFE, ITEMS, MAX_AMMO, MAX_ITEMS, MAX_MINES, MINE_ARM, MINE_HITS, MINE_RADIUS, LAY_MIN, LAY_MAX, EMINE_ARM, EMINE_PTS, MAX_EMINES, EMINE_COLOR, MAX_PLAYER_SHOTS, MUSIC_LEVELS, pal_for, PALETTES, SPECTRE_CYCLE, SPECTRE_SOLID, TIERS, WHITE
 from .settings import key_name, load_config, save_config
 from .gfx import build_board
 from .pads import Pads
@@ -28,6 +28,9 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         self.cfg = load_config()
         self.audio.muted = not self.cfg['sound']
         self.hi = int(self.cfg.get('hi', 0) or 0)
+        if self.cfg['scores']:
+            self.hi = max(self.hi, self.cfg['scores'][0]['s'])
+        self.entry, self.score_highlight, self.menu_t = None, -1, 0.0
         self.boards = [build_board(p) for p in PALETTES]
         self.pads = Pads(enabled=use_pads)
         self.pad = Obj(connected=bool(self.pads.devices), last_used=False, move=None, fire=None,
@@ -263,6 +266,12 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         T = ETYPES[e.type]
         x, y = sx(e.gx), sy(e.gy)
         col = ecolor(e)
+        if getattr(e, 'shielded', False):      # BARRIER: the first hit only breaks the shield
+            e.shielded = False
+            e.morph = 0.3
+            self.burst(x, y, WHITE, 10, 150, 0.35)
+            self.audio.play('clank')
+            return
         if e.hp > 1:
             e.hp -= 1
             e.morph = 0.25
@@ -349,6 +358,9 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         elif k == 'life':
             self.lives += 1
             self.audio.play('life')
+        elif k == 'barrier':                   # only intruders already on the board
+            for e in self.enemies:
+                e.shielded = True
         elif k == 'drain':
             self.player.ammo //= 2
         elif k == 'lockout':
@@ -361,6 +373,44 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 self.spawn_enemy((1, self.cycle))
         if k not in ('emp', 'life'):
             self.audio.play('power' if I['good'] else 'malus')
+
+    # ---------------- high score table ----------------
+    def qualifies(self, s):
+        rows = self.cfg['scores']
+        return s > 0 and (len(rows) < MAX_SCORES or s > rows[-1]['s'])
+
+    def start_entry(self):
+        self.entry = Obj(letters=list(self.cfg.get('initials', 'AAA')), pos=0)
+        self.state = 'initials'
+
+    def finish_entry(self):
+        initials = ''.join(self.entry.letters)
+        row = {'i': initials, 's': self.score, 'w': self.wave}
+        rows = sorted(self.cfg['scores'] + [row], key=lambda r: -r['s'])[:MAX_SCORES]
+        self.cfg['scores'], self.cfg['initials'] = rows, initials
+        self.score_highlight = next((n for n, r in enumerate(rows) if r is row), -1)
+        self.entry = None
+        self.state = 'gameover'
+        self.go_idx, self.go_ready_at = 0, self.time + 0.6
+        self.menu, self.menu_t = 'scores', 0.0     # show the table; closing it reveals the game over menu
+        self.save()
+
+    def initials_key(self, code, name):
+        L = self.entry.letters
+        d = self.ARROWS.get(code)
+        if name and len(name) == 1 and 'a' <= name <= 'z':
+            L[self.entry.pos] = name.upper()
+            self.entry.pos = min(2, self.entry.pos + 1)
+            self.audio.play('cancel')
+        elif d in ('up', 'down'):
+            L[self.entry.pos] = chr(65 + (ord(L[self.entry.pos]) - 65 + (1 if d == 'up' else 25)) % 26)
+            self.audio.play('cancel')
+        elif d == 'left' or name == 'backspace' or code == 'Backspace':
+            self.entry.pos = max(0, self.entry.pos - 1)
+        elif d == 'right':
+            self.entry.pos = min(2, self.entry.pos + 1)
+        elif code in ('Enter', 'Space', 'Escape'):
+            self.finish_entry()
 
     # ---------------- player ----------------
     def _pending_cross_shot(self):
@@ -450,7 +500,10 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         p = self.player
         p.fire_cd -= dt
         p.inv -= dt
-        want = self.ai.move if self.demo else (self.held[-1] if self.held else None) or self.pad.move
+        if self.fx_on('stun'):                 # STUN: frozen, no moving or shooting
+            want = None
+        else:
+            want = self.ai.move if self.demo else (self.held[-1] if self.held else None) or self.pad.move
         if want:
             if not at_node(p):
                 dx = DIRS[want][0]
@@ -513,7 +566,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
             if why and why != getattr(self, '_dbg_fire', None):
                 dbg(why)
             self._dbg_fire = why
-        if fdir and p.fire_cd <= 0:
+        if fdir and p.fire_cd <= 0 and not self.fx_on('stun'):
             mine = sum(1 for b in self.bullets if b.owner == 'p')
             rapid = self.fx_on('rapid')
             if p.ammo <= 0 and not rapid:
@@ -593,12 +646,15 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                     self.enemies = [e for e in self.enemies if math.hypot(e.gx - CX, e.gy - CY) >= 3]
                     self.state = 'play'
                 elif self.demo:
-                    self.end_demo()
+                    self.end_demo(show_scores=True)
                 else:
-                    self.state = 'gameover'
-                    self.go_idx, self.go_ready_at = 0, self.time + 1.2
                     self.clear_input()
                     self.audio.play('over')
+                    if self.qualifies(self.score):
+                        self.start_entry()          # made the top 10: enter initials first
+                    else:
+                        self.state = 'gameover'
+                        self.go_idx, self.go_ready_at = 0, self.time + 1.2
                     self.save()
             return
         if self.state != 'play':
@@ -615,6 +671,9 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
             self.fx[k] -= dt
             if self.fx[k] <= 0:
                 del self.fx[k]
+        if not self.fx_on('barrier'):          # shields drop when BARRIER ends
+            for e in self.enemies:
+                e.shielded = False
         frozen, frenzy = self.fx_on('freeze'), self.fx_on('frenzy')
 
         if not self.core.ready:
@@ -648,6 +707,8 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
 
         p = self.player
         for e in self.enemies:
+            if getattr(e, 'bump_cd', 0) > 0:
+                e.bump_cd -= dt
             if e.morph > 0:
                 e.morph = max(0.0, e.morph - dt)
             if frozen:
@@ -744,6 +805,12 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 self.kill_player()
                 break
         if self.fx_on('shield'):
+            for e in list(self.enemies):         # the shield rams intruders: one hit per touch
+                if e.warp > 0 or e.phased or getattr(e, 'bump_cd', 0) > 0 or dist(e, p) >= 0.55:
+                    continue
+                e.bump_cd = SHIELD_RAM_CD
+                if e in self.enemies:
+                    self.hit_enemy(e)
             for b in self.bullets:
                 if not b.dead and b.owner == 'e' and dist(b, p) < 0.55:
                     b.dead = True
@@ -787,7 +854,11 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
             self.demo_pilot()
             self.demo_t -= dt
             if self.demo_t <= 0:
-                self.end_demo()
+                self.end_demo(show_scores=True)
+        if self.menu == 'scores' and self.menu_t > 0:   # attract-mode table closes by itself
+            self.menu_t -= dt
+            if self.menu_t <= 0:
+                self.menu, self.title_idle = None, 0.0
         if not self.paused and not self.menu:
             self.update(dt)
         else:
@@ -797,7 +868,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
 
     def update_music(self):
         level = MUSIC_LEVELS[self.cfg['music']]
-        if level <= 0 or self.state == 'gameover':
+        if level <= 0 or self.state in ('gameover', 'initials'):
             self.audio.music(None, 0)
             return
         if self.state == 'title':

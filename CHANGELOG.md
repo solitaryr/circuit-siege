@@ -9,6 +9,31 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
+### Added
+- New hazards (both versions), bringing the set to 8 bonuses and 8 hazards:
+  - **Stun:** freezes your drone for 1 second, with no moving or shooting.
+  - **Barrier:** every intruder on the board gets a one-hit shield for 3
+    seconds. The first hit, from a shot, mine, EMP or ram, only breaks it.
+  - Stun reuses the Freeze snowflake and Barrier the Shield emblem, drawn in
+    hazard colours.
+- **High score table** (both versions): the top 10 scores with 3-letter
+  initials and the wave reached.
+  - A qualifying score asks for initials at game over: type them, or use
+    Up/Down and Left/Right (also D-pad or touch stick), then confirm.
+  - The table opens from Options → High scores, and shows after each demo in
+    the attract loop.
+  - The previous single high score is carried over as the first entry.
+- Python tests for Stun, Barrier, shield ramming and the high score table (64
+  tests in total).
+
+### Changed
+- **Shield bonus:** ramming an intruder now damages it as if it were shot (one
+  hit per touch, 0.4 s per intruder), while the drone stays invulnerable.
+- Title screen and help page respaced for 16 pickups. The Options menus gain
+  High scores.
+
 ## [1.6.1] - 2026-12-27
 
 ### Added
@@ -185,7 +210,8 @@ First public release of the browser version, playable at
 - A three-page how-to-play screen and an options menu.
 - Deployment to GitHub Pages via GitHub Actions.
 
-[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/solitaryr/circuit-siege/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/solitaryr/circuit-siege/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/solitaryr/circuit-siege/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/solitaryr/circuit-siege/compare/v1.4.0...v1.5.0

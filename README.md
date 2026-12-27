@@ -316,7 +316,7 @@ exactly as if you had touched it. Your shots pass over bonuses.
 | Bonus | Effect |
 |---|---|
 | **Data** ($) | Bonus points: 250 + 50 × wave. |
-| **Shield** | A hexagonal shield surrounds your drone for **8 seconds**, absorbing every enemy bolt and ram. It flickers just before it drops. |
+| **Shield** | A hexagonal shield surrounds your drone for **8 seconds**, absorbing every enemy bolt and ram. **Ramming an intruder damages it as if you'd shot it**: one hit per touch, and the same intruder can be rammed again after 0.4 s. You stay invulnerable throughout. The shield flickers just before it drops. |
 | **Rapid** (lightning) | For 8 seconds: double fire rate, up to 6 shots on screen, and no charge used. |
 | **Freeze** (snowflake) | Intruders and their bolts freeze solid for 4 seconds, and no new intruders warp in. Your shots still fly. |
 | **EMP** | Wipes every enemy bolt off the board and hits every intruder once. In cycle 1 that destroys them all, and each one destroyed still brings in a replacement. |
@@ -332,12 +332,37 @@ exactly as if you had touched it. Your shots pass over bonuses.
 | **Lockout** (padlock) | The recharge core shuts down for 12 seconds (shown with a red X). |
 | **Swarm** (three dots) | Two extra Glitches warp in at the edges, at the current cycle. They aren't part of the wave's count, but must be destroyed before the wave can end. |
 | **Blackout** (crossed-out eye) | For 6 seconds the board goes dark except for a pool of light around your drone. |
+| **Stun** (snowflake) | Your drone **freezes for 1 second**: it can't move or shoot. |
+| **Barrier** (shield emblem) | Every intruder on the board gets a **one-hit shield for 3 seconds**. The first hit only breaks it (mines and EMP too), so each one needs an extra shot. Intruders arriving afterwards aren't shielded. |
 
 Timed effects end when you lose a drone. While any are active, the bottom-right
 of the footer shows them with their remaining seconds, in place of the control
 hints.
 
 ![How to play: bonuses and hazards](screenshots/help-pickups.png)
+
+### High scores
+
+The game keeps a **top 10 table** of scores, with **3-letter initials** and the
+wave reached.
+
+- **Entering your initials:** if your score makes the table at game over, you
+  enter your initials before the game over menu.
+  - **Keyboard:** type the letters, or use **Up/Down** to change a letter and
+    **Left/Right** to move. **Enter** confirms.
+  - **Gamepad:** **D-pad**, then **A** to confirm and **B** to go back.
+  - **Touch:** the **stick**, then **OK** (BACK erases).
+  - Your last initials are remembered for next time.
+- **Seeing the table:** it shows straight after you enter your initials, with
+  your new entry highlighted. You can also open it any time from **Options →
+  High scores**. In the attract loop, it shows for 8 seconds after each demo
+  ends.
+- **Records:** demo games never enter the table. A high score from before the
+  table existed is kept as the first entry, with initials "---".
+- **Storage:** the browser version keeps the table in local storage, and the
+  Python version in its settings file. The two tables are separate.
+
+![Entering initials](screenshots/initials.png) ![High score table](screenshots/highscores.png)
 
 ### Charge and the core
 

@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eQKsNwn5kGkZysPKz+O29G244x29XCQBhQlqsquazZI='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BNI2yQJBYb3gnXsiope10G/EujnB/oPg5uBe/mK5Lnw='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -466,7 +466,7 @@ function updateMusic() {
   if (!a || a.state !== 'running') return;
   if (!music.gain) musicInit(a);
   const level = MUSIC_LEVELS[settings.music] || 0;
-  const want = level > 0 && state !== 'gameover';
+  const want = level > 0 && state !== 'gameover' && state !== 'initials';
   const mode = state === 'title' ? 'title' : 'play';
   music.bpm = mode === 'title' ? 104 : 118 + Math.min(wave - 1, 10) * 2;
 
@@ -543,6 +543,12 @@ const OPTIONS = [
     toggle: () => { settings.sound = !settings.sound; },
   },
   {
+    label: 'HIGH SCORES',
+    value: () => 'VIEW >',
+    desc: () => 'The top 10 scores with initials.',
+    toggle: dir => { if (dir === 0) { menu = 'scores'; menuT = 0; scoreHighlight = -1; } },
+  },
+  {
     label: 'QUIT TO TITLE',
     value: () => (state === 'play' || state === 'dying') ? 'ENTER >' : '-',
     desc: () => (state === 'play' || state === 'dying') ? 'Abandon this game and return to the title screen.' : 'Available during a game.',
@@ -593,6 +599,10 @@ function keysMenuKey(code, d) {
 
 function menuKey(code, d) {
   if (menu === 'keys') { keysMenuKey(code, d); return; }
+  if (menu === 'scores') {                     // any key except a direction closes the table
+    if (!d) { menu = null; scoreHighlight = -1; menuT = 0; }
+    return;
+  }
   if (code === 'Escape' || (menu === 'help' && (code === 'KeyH' || code === 'Enter')) || (menu === 'options' && code === 'KeyO')) {
     menu = null; return;
   }
@@ -604,7 +614,7 @@ function menuKey(code, d) {
   if (d === 'up') optIdx = (optIdx + OPTIONS.length - 1) % OPTIONS.length;
   else if (d === 'down') optIdx = (optIdx + 1) % OPTIONS.length;
   else if (d === 'left' || d === 'right' || code === 'Enter' || code === 'Space') {
-    if ((OPTIONS[optIdx].label === 'BACK' || OPTIONS[optIdx].label === 'QUIT TO TITLE') && (d === 'left' || d === 'right')) return;
+    if (['BACK', 'QUIT TO TITLE', 'HIGH SCORES'].includes(OPTIONS[optIdx].label) && (d === 'left' || d === 'right')) return;
     OPTIONS[optIdx].toggle(d === 'left' ? -1 : d === 'right' ? 1 : 0);
     saveSettings();
     sfx.cancel();
@@ -633,11 +643,12 @@ function startDemo() {
   startWave(2 + Math.floor(Math.random() * 4));   // waves 2-5: several intruder types on show
   ai.move = ai.fire = null;
 }
-function endDemo() {
+function endDemo(showScores = false) {
   demo = false;
   toTitle();
   score = 0; wave = 1; lives = 3;           // don't leave the demo's numbers in the title HUD
   titleIdle = 0;
+  if (showScores && scores.length) { menu = 'scores'; menuT = 8; scoreHighlight = -1; }   // attract loop: show the table
 }
 // any real input: leave the demo (and swallow the input), or restart the title idle timer
 function userActivity() {
@@ -735,6 +746,7 @@ function gameOverKey(code, d, repeat) {
 function handleKeyDown(code, repeat = false) {
   const act = bindMap[code];
   if (menu) { if (!repeat) menuKey(code, ARROWS[code] || MOVE_ACT[act]); return; }
+  if (state === 'initials') { if (!repeat || ARROWS[code]) initialsKey(code); return; }
   if (state === 'gameover' && gameOverKey(code, ARROWS[code] || MOVE_ACT[act], repeat)) return;
   if (state === 'title' && code === 'Space') { if (!repeat) newGame(); return; }
   if (state === 'play' || state === 'dying') {
@@ -844,12 +856,17 @@ function pollGamepad(dt) {
 
   // ---- screens & menus ----
   if (menu === 'keys' && capturing) { if (pressed('b')) handleKeyDown('Escape'); return; }  // pad can't bind keys
-  if (menu || state === 'gameover') {
+  if (menu || state === 'gameover' || state === 'initials') {
     // navigation with auto-repeat while held
     if (move) {
       if (move !== pad.navDir) { pad.navDir = move; pad.navT = 0.4; handleKeyDown(NAV_CODE[move]); }
       else if ((pad.navT -= dt) <= 0) { pad.navT = 0.13; handleKeyDown(NAV_CODE[move]); }
     } else pad.navDir = null;
+  }
+  if (state === 'initials') {
+    if (pressed('a') || pressed('start')) handleKeyDown('Enter');
+    if (pressed('b')) handleKeyDown('Backspace');
+    return;
   }
   if (menu) {
     if (pressed('a')) handleKeyDown('Enter');
@@ -938,7 +955,7 @@ holdButton($('bfire'), v => { touch.fireBtn = v; });
 holdButton($('bstrafe'), v => { touch.strafe = v; });
 tapButton($('bmine'), () => dropMine());
 tapButton($('bok'), () => handleKeyDown(paused && !menu ? 'KeyP' : 'Enter'));   // OK also resumes from pause
-tapButton($('bback'), () => handleKeyDown('Escape'));
+tapButton($('bback'), () => handleKeyDown(state === 'initials' ? 'Backspace' : 'Escape'));
 for (const b of document.querySelectorAll('#tbar button[data-k]')) tapButton(b, () => handleKeyDown(b.dataset.k));
 tapButton($('bfs'), () => {
   const d = document.documentElement;
@@ -974,7 +991,7 @@ function updateTouch(dt) {
     $('bmine').classList.toggle('hide', !mineUi);
     $('bmine').textContent = mineUi;
   }
-  if (!inGame && (menu || state === 'gameover') && !(menu === 'keys' && capturing)) {
+  if (!inGame && (menu || state === 'gameover' || state === 'initials') && !(menu === 'keys' && capturing)) {
     const mv = touch.move;
     if (mv) {
       if (mv !== touch.navDir) { touch.navDir = mv; touch.navT = 0.4; handleKeyDown(NAV_CODE[mv]); }
@@ -1104,6 +1121,54 @@ let score = 0, hi = Number.isFinite(savedHi) && savedHi > 0 ? Math.min(Math.floo
 let player, enemies = [], bullets = [], particles = [], floaters = [];
 let core = { ready: true, cd: 0 }, items = [], itemTimer = 8, fx = {}, rings = [];
 let waveInfo = null, banner = null, shake = 0, time = 0, deathTimer = 0;
+
+// ---------- High score table: top 10 with 3-letter initials ----------
+const MAX_SCORES = 10;
+let scores = (function loadScores() {
+  let t = [];
+  try { t = JSON.parse(localStorage.getItem('circuitSiegeScores') || '[]'); } catch (e) {}
+  if (!Array.isArray(t)) t = [];
+  t = t.filter(r => r && typeof r === 'object' && typeof r.i === 'string' && /^[A-Z-]{3}$/.test(r.i) &&
+                    Number.isInteger(r.s) && r.s > 0 && r.s <= 1e9)
+       .map(r => ({ i: r.i, s: r.s, w: Number.isInteger(r.w) && r.w >= 0 && r.w < 10000 ? r.w : 0 }));
+  if (!t.length && hi > 0) t.push({ i: '---', s: hi, w: 0 });        // carry over the old single high score
+  return t.sort((a, b) => b.s - a.s).slice(0, MAX_SCORES);
+})();
+if (scores.length) hi = Math.max(hi, scores[0].s);
+const qualifies = s => s > 0 && (scores.length < MAX_SCORES || s > scores[scores.length - 1].s);
+let entry = null, scoreHighlight = -1, menuT = 0;     // initials being entered; new row to highlight; auto-close timer
+function addScoreEntry(initials, s, w) {
+  const row = { i: initials, s, w };
+  scores.push(row);
+  scores.sort((a, b) => b.s - a.s);
+  scores = scores.slice(0, MAX_SCORES);
+  localStorage.setItem('circuitSiegeScores', JSON.stringify(scores));
+  localStorage.setItem('circuitSiegeInitials', initials);
+  return scores.indexOf(row);
+}
+function startEntry() {
+  const last = localStorage.getItem('circuitSiegeInitials');
+  entry = { letters: (/^[A-Z]{3}$/.test(last || '') ? last : 'AAA').split(''), pos: 0 };
+  state = 'initials';
+}
+function finishEntry() {
+  scoreHighlight = addScoreEntry(entry.letters.join(''), score, wave);
+  entry = null;
+  state = 'gameover';
+  goIdx = 0; goReadyAt = time + 0.6;
+  menu = 'scores'; menuT = 0;                  // show the table, new entry highlighted; closing it reveals the game over menu
+}
+function initialsKey(code) {
+  const L = entry.letters, m = /^Key([A-Z])$/.exec(code);
+  const d = ARROWS[code];
+  if (m) { L[entry.pos] = m[1]; entry.pos = Math.min(2, entry.pos + 1); sfx.cancel(); }
+  else if (d === 'up' || d === 'down') {
+    L[entry.pos] = String.fromCharCode(65 + (L[entry.pos].charCodeAt(0) - 65 + (d === 'up' ? 1 : 25)) % 26); sfx.cancel();
+  }
+  else if (d === 'left' || code === 'Backspace') entry.pos = Math.max(0, entry.pos - 1);
+  else if (d === 'right') entry.pos = Math.min(2, entry.pos + 1);
+  else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space' || code === 'Escape') finishEntry();
+}
 
 function newGame() {
   score = 0; lives = 3; nextLife = 10000;
@@ -1270,6 +1335,12 @@ function hitEnemy(e, idx) {
   const t = ETYPES[e.type];
   const x = sx(e.gx), y = sy(e.gy);
   const col = ecolor(e);
+  if (e.shielded) {                       // BARRIER: the first hit only breaks the shield
+    e.shielded = false; e.morph = 0.3;
+    burst(x, y, '#ffffff', 10, 150, 0.35);
+    sfx.clank();
+    return;
+  }
   if (e.hp > 1) {                         // hardened intruder absorbs the hit
     e.hp--; e.morph = 0.25;
     burst(x, y, '#ffffff', 8, 140, 0.3);
@@ -1329,10 +1400,13 @@ const ITEMS = {
   lockout: { name: 'LOCKOUT', good: false, color: '#ff4040', weight: 6,  dur: 12, tag: 'CORE OFF', info: 'The recharge core shuts down for 12s.' },
   swarm:   { name: 'SWARM',   good: false, color: '#ff4040', weight: 6,           tag: '+2 FOES',  info: 'Two extra Glitches warp in at the edges.' },
   blackout:{ name: 'BLACKOUT',good: false, color: '#ff4040', weight: 6,  dur: 6,  tag: 'DARK 6s',  info: 'The board goes dark except around your drone.' },
+  stun:    { name: 'STUN',    good: false, color: '#ff4040', weight: 6,  dur: 1,  tag: 'FROZEN 1s', info: 'Your drone freezes for 1 second: no moving or shooting.' },
+  barrier: { name: 'BARRIER', good: false, color: '#ff4040', weight: 6,  dur: 3,  tag: 'FOE SHIELD', info: 'Intruders get a one-hit shield for 3 seconds.' },
 };
 const GOOD_ITEMS = Object.keys(ITEMS).filter(k => ITEMS[k].good);
 const BAD_ITEMS = Object.keys(ITEMS).filter(k => !ITEMS[k].good);
 const ITEM_LIFE = 8, MAX_ITEMS = 2;
+const SHIELD_RAM_CD = 0.4;     // while shielded, the same intruder can be rammed again after this long
 
 // ---------- Mines (from the MINES bonus) ----------
 // Dropped where the drone is; armed after MINE_ARM seconds; an intruder touching an armed mine
@@ -1445,6 +1519,7 @@ function applyItem(it) {
     }
     case 'life': lives++; sfx.life(); break;
     case 'drain': player.ammo = Math.floor(player.ammo / 2); break;
+    case 'barrier': for (const e of enemies) e.shielded = true; break;   // only intruders already on the board
     case 'lockout': core.ready = false; core.cd = Math.max(core.cd, 0.01); break;
     case 'mines': mineStock = Math.min(MAX_MINES, mineStock + 3); break;
     case 'swarm':                                  // two extra Glitches (not part of the wave count)
@@ -1475,7 +1550,7 @@ function updatePlayer(dt) {
   p.fireCd -= dt;
   p.inv -= dt;
   fireTapT -= dt;
-  const want = demo ? ai.move : (held[held.length - 1] || pad.move || touch.move);
+  const want = fxOn('stun') ? null : demo ? ai.move : (held[held.length - 1] || pad.move || touch.move);   // STUN: frozen
   if (want) {
     if (!atNode(p)) {
       const [dx] = DIRS[want];
@@ -1509,7 +1584,7 @@ function updatePlayer(dt) {
   if (demo) fdir = ai.fire;
   else if (settings.fireMode === 'omni') fdir = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || (tap !== 'face' ? tap : null);
   else if (fireHeld || pad.fireBtn || touch.fireBtn || tap === 'face') fdir = p.face;
-  if (fdir && p.fireCd <= 0) {
+  if (fdir && p.fireCd <= 0 && !fxOn('stun')) {
     const mine = bullets.filter(b => b.owner === 'p').length;
     const rapid = fxOn('rapid');
     if (p.ammo <= 0 && !rapid) {
@@ -1587,12 +1662,12 @@ function update(dt) {
         enemies = enemies.filter(e => !e.dead);
         state = 'play';
       } else if (demo) {
-        endDemo();
+        endDemo(true);
       } else {
-        state = 'gameover';
-        goIdx = 0; goReadyAt = time + 1.2;   // short delay so frantic firing doesn't skip the screen
         clearInput();
         sfx.over();
+        if (qualifies(score)) startEntry();     // made the top 10: enter initials first
+        else { state = 'gameover'; goIdx = 0; goReadyAt = time + 1.2; }   // delay so frantic firing doesn't skip it
       }
     }
     return;
@@ -1605,6 +1680,7 @@ function update(dt) {
 
   // timed effects
   for (const k in fx) if ((fx[k] -= dt) <= 0) delete fx[k];
+  if (!fxOn('barrier')) for (const e of enemies) e.shielded = false;   // shields drop when BARRIER ends
   const frozen = fxOn('freeze'), frenzy = fxOn('frenzy');
 
   // core cooldown
@@ -1632,6 +1708,7 @@ function update(dt) {
   // enemies
   for (const e of enemies) {
     if (e.morph > 0) e.morph = Math.max(0, e.morph - dt);
+    if (e.bumpCd > 0) e.bumpCd -= dt;
     if (frozen) continue;                       // FREEZE: nothing moves, nothing fires
     if (e.warp > 0) { e.warp -= dt; continue; }
     if (e.type === 'spectre') {
@@ -1713,6 +1790,12 @@ function update(dt) {
     else if (player.inv <= 0) { destroyEnemyMine(em, false); sfx.boom(); killPlayer(); break; }
   }
   if (fxOn('shield')) {
+    for (const e of [...enemies]) {            // the shield rams intruders: one hit per touch
+      if (e.warp > 0 || e.phased || (e.bumpCd || 0) > 0 || dist(e, player) >= 0.55) continue;
+      e.bumpCd = SHIELD_RAM_CD;
+      const i = enemies.indexOf(e);
+      if (i >= 0) hitEnemy(e, i);
+    }
     for (const b of bullets) {
       if (!b.dead && b.owner === 'e' && dist(b, player) < 0.55) {
         b.dead = true; sfx.absorb();
@@ -1901,6 +1984,12 @@ function drawEnemy(e) {
   }
   ctx.restore();
 
+  if (e.shielded) {                                              // BARRIER shield
+    ctx.strokeStyle = Math.floor(time * 8) % 2 ? '#ffffff' : '#ff8080'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + time; ctx.lineTo(x + Math.cos(a) * 19, y + Math.sin(a) * 19); }
+    ctx.closePath(); ctx.stroke();
+  }
   if (state !== 'title' && !menu && fxOn('freeze')) {          // ice block
     ctx.strokeStyle = 'rgba(191,244,255,0.85)'; ctx.lineWidth = 1.5;
     ctx.strokeRect(x - 15.5, y - 15.5, 31, 31);
@@ -1996,12 +2085,14 @@ function drawItem(kind, x, y, sc = 1) {
   switch (kind) {
     case 'data': glyphText('$', 13); break;
     case 'shield':
+    case 'barrier':
       ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(6, -4); ctx.lineTo(5, 3); ctx.lineTo(0, 7); ctx.lineTo(-5, 3); ctx.lineTo(-6, -4); ctx.closePath(); ctx.stroke();
       break;
     case 'rapid':
       ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(-4, 1); ctx.lineTo(0, 1); ctx.lineTo(-2, 8); ctx.lineTo(4, -1); ctx.lineTo(0, -1); ctx.closePath(); ctx.fill();
       break;
     case 'freeze':
+    case 'stun':
       ctx.beginPath();
       for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; ctx.moveTo(Math.cos(a) * 7, Math.sin(a) * 7); ctx.lineTo(-Math.cos(a) * 7, -Math.sin(a) * 7); }
       ctx.stroke();
@@ -2109,6 +2200,48 @@ function drawBlackout() {
   g.fillStyle = r;
   g.beginPath(); g.arc(x, y, 88, 0, Math.PI * 2); g.fill();
   ctx.drawImage(shade, 0, 0);
+}
+
+function drawInitials() {
+  overlay(0.85);
+  text('NEW HIGH SCORE!', W / 2, 150, 34, '#ffe14d', 'center', 18);
+  text(String(score), W / 2, 196, 24, '#e8ffff', 'center', 8);
+  text('ENTER YOUR INITIALS', W / 2, 250, 16, '#9fc8e0');
+  for (let i = 0; i < 3; i++) {
+    const x = W / 2 + (i - 1) * 64, sel = i === entry.pos;
+    text(entry.letters[i], x, 316, 52, sel ? '#ffe14d' : '#5cf2ff', 'center', sel ? 16 : 8);
+    if (sel && Math.floor(time * 3) % 2 === 0) { ctx.fillStyle = '#ffe14d'; ctx.fillRect(x - 20, 350, 40, 4); }
+  }
+  const hint = {
+    touch: 'STICK UP/DOWN letter  ·  LEFT/RIGHT move  ·  OK done  ·  BACK erase',
+    pad: 'D-PAD UP/DOWN letter  ·  LEFT/RIGHT move  ·  A done  ·  B back',
+    kb: 'TYPE LETTERS or UP/DOWN  ·  LEFT/RIGHT move  ·  ENTER done',
+  }[inputMode()];
+  text(hint, W / 2, 400, 13, '#7fa6bf');
+}
+
+function drawScores() {
+  panel('HIGH SCORES');
+  text('RANK', 150, 96, 12, '#6fa8c8'); text('NAME', 270, 96, 12, '#6fa8c8');
+  text('SCORE', 420, 96, 12, '#6fa8c8'); text('WAVE', 550, 96, 12, '#6fa8c8');
+  for (let i = 0; i < MAX_SCORES; i++) {
+    const y = 132 + i * 36, r = scores[i], hl = i === scoreHighlight;
+    if (hl) { ctx.fillStyle = 'rgba(255,225,77,0.1)'; ctx.fillRect(110, y - 15, W - 220, 30); }
+    const col = hl ? (Math.floor(time * 4) % 2 ? '#ffe14d' : '#ffffff') : i === 0 ? '#ffe14d' : '#9fc8e0';
+    text(String(i + 1).padStart(2, '0'), 150, y, 18, col, 'center', hl ? 8 : 0);
+    text(r ? r.i : '...', 270, y, 18, col, 'center', hl ? 8 : 0);
+    text(r ? String(r.s).padStart(7, '0') : '-------', 420, y, 18, col, 'center', hl ? 8 : 0);
+    text(r && r.w ? String(r.w) : '-', 550, y, 18, col, 'center', hl ? 8 : 0);
+  }
+  if (Math.floor(time * 2) % 2 === 0) text({ touch: 'TAP OK TO CONTINUE', pad: 'PRESS A TO CONTINUE', kb: 'PRESS ENTER TO CONTINUE' }[inputMode()], W / 2, H - 42, 14, '#ffe14d', 'center', 8);
+}
+
+function drawStun() {
+  if (!fxOn('stun') || state !== 'play') return;
+  const x = sx(player.gx), y = sy(player.gy);
+  ctx.strokeStyle = 'rgba(191,244,255,0.9)'; ctx.lineWidth = 2;
+  ctx.strokeRect(x - 14.5, y - 14.5, 29, 29);
+  ctx.fillStyle = 'rgba(191,244,255,0.18)'; ctx.fillRect(x - 14, y - 14, 28, 28);
 }
 
 function drawShield() {
@@ -2242,7 +2375,7 @@ function drawTitle() {
     });
   };
   block(GOOD_ITEMS, 192, Math.ceil(GOOD_ITEMS.length / 2), 82, '- BONUSES -', '#7fffb0');
-  block(BAD_ITEMS, 520, Math.ceil(BAD_ITEMS.length / 2), 100, '- HAZARDS: avoid them -', '#ff6b6b');
+  block(BAD_ITEMS, 516, Math.ceil(BAD_ITEMS.length / 2), 84, '- HAZARDS: avoid them -', '#ff6b6b');
 
   const omni = settings.fireMode === 'omni';
   const cy = 446;
@@ -2306,10 +2439,10 @@ function drawHelp() {
   } else if (helpPage === 2) {
     const list = (kinds) => kinds.forEach(k => {
       const I = ITEMS[k];
-      drawItem(k, L + 30, y + 4, 0.75);
+      drawItem(k, L + 30, y + 4, 0.7);
       text(I.name.padEnd(8), L + 52, y + 4, 12, I.color, 'left');
       text(I.info, L + 130, y + 4, 11, '#9fc8e0', 'left');
-      y += 22;
+      y += 20;
     });
     head('BONUSES');
     list(GOOD_ITEMS);
@@ -2363,9 +2496,9 @@ function drawHelp() {
 
 function drawOptions() {
   panel('OPTIONS');
-  const top = 112;
+  const top = 104;
   OPTIONS.forEach((o, i) => {
-    const y = top + i * 60;
+    const y = top + i * 56;
     const sel = i === optIdx;
     if (sel) {
       ctx.fillStyle = 'rgba(92,242,255,0.08)';
@@ -2458,6 +2591,7 @@ function render() {
     for (const b of bullets) drawBullet(b);
     if (state === 'play') drawPlayer(player, sx(player.gx), sy(player.gy));
     drawShield();
+    drawStun();
     for (const r of rings) {
       ctx.globalAlpha = Math.max(0, r.t / 0.6);
       glow(r.color, 16); ctx.strokeStyle = r.color; ctx.lineWidth = 4;
@@ -2542,6 +2676,8 @@ function render() {
   if (menu === 'help') drawHelp();
   if (menu === 'options') drawOptions();
   if (menu === 'keys') drawKeys();
+  if (state === 'initials') drawInitials();
+  if (menu === 'scores') drawScores();
   if (toast && time < toast.until) {
     ctx.fillStyle = 'rgba(2,6,14,0.9)';
     ctx.fillRect(W / 2 - 150, 58, 300, 28);
@@ -2562,7 +2698,10 @@ function frame(now) {
   } else if (!demo) titleIdle = 0;
   if (demo && !paused) {
     demoPilot();
-    if ((demoT -= dt) <= 0) endDemo();
+    if ((demoT -= dt) <= 0) endDemo(true);
+  }
+  if (menu === 'scores' && menuT > 0 && (menuT -= dt) <= 0) {   // attract-mode table closes by itself
+    menu = null; titleIdle = 0;
   }
   if (!paused && !menu) update(dt);
   else time += dt;

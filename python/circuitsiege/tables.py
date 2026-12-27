@@ -99,6 +99,8 @@ ITEMS = {
     'lockout': dict(name='LOCKOUT', good=False, color='#ff4040', weight=6,  dur=12, tag='CORE OFF',  info='The recharge core shuts down for 12s.'),
     'swarm':   dict(name='SWARM',   good=False, color='#ff4040', weight=6,  dur=0,  tag='+2 FOES',   info='Two extra Glitches warp in at the edges.'),
     'blackout': dict(name='BLACKOUT', good=False, color='#ff4040', weight=6, dur=6, tag='DARK 6s',   info='The board goes dark except around your drone.'),
+    'stun':    dict(name='STUN',    good=False, color='#ff4040', weight=6,  dur=1,  tag='FROZEN 1s', info='Your drone freezes for 1 second: no moving or shooting.'),
+    'barrier': dict(name='BARRIER', good=False, color='#ff4040', weight=6,  dur=3,  tag='FOE SHIELD', info='Intruders get a one-hit shield for 3 seconds.'),
 }
 
 
@@ -113,6 +115,8 @@ BAD_ITEMS = [k for k, v in ITEMS.items() if not v['good']]
 
 
 ITEM_LIFE, MAX_ITEMS = 8, 2
+SHIELD_RAM_CD = 0.4       # while shielded, the same intruder can be rammed again after this long
+MAX_SCORES = 10           # high score table size
 # Mines (from the MINES bonus): dropped where the drone is, armed after MINE_ARM seconds; an
 # intruder touching an armed mine sets it off, hitting every intruder within MINE_RADIUS cells
 # MINE_HITS times. Mines never hurt the drone.

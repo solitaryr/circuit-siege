@@ -10,7 +10,7 @@ import pygame
 from . import gfx
 from .util import hexc, Obj, rand
 from .grid import H, NY, OY, sx, sy, W
-from .tables import BAD_ITEMS, CYAN, DIM, ETYPES, GOOD_ITEMS, ITEMS, MAGENTA, MAX_AMMO, pal_for, PALETTES, RED, TEXT, TIERS, WHITE, YELLOW
+from .tables import BAD_ITEMS, CYAN, DIM, ETYPES, GOOD_ITEMS, ITEMS, MAGENTA, MAX_AMMO, MAX_SCORES, pal_for, PALETTES, RED, TEXT, TIERS, WHITE, YELLOW
 from .settings import ACTIONS, FIRE_ACT, FIRE_IDS, key_name, MOVE_IDS
 from .gfx import circle, fill_add, line, lines, ngon, rect, rot, text
 
@@ -45,6 +45,7 @@ class ScreensMixin:
             if self.state == 'play':
                 self.draw_player(self.player, sx(self.player.gx) + ox, sy(self.player.gy) + oy)
             self.draw_shield()
+            self.draw_stun()
             for r in self.rings:
                 a = int(255 * max(0, r.t / 0.6))
                 if r.r > 2:
@@ -90,6 +91,10 @@ class ScreensMixin:
             self.draw_options()
         elif self.menu == 'keys':
             self.draw_keys()
+        if self.state == 'initials':
+            self.draw_initials()
+        if self.menu == 'scores':
+            self.draw_scores()
         if self.toast and self.time < self.toast.until:
             rect(cv, (2, 6, 14), (W / 2 - 220, 58, 440, 28))
             rect(cv, (60, 160, 170), (W / 2 - 220, 58, 440, 28), 1)
@@ -193,7 +198,7 @@ class ScreensMixin:
                 text(cv, I['name'], x, y + 19, 10, I['c'])
                 text(cv, I['tag'], x, y + 31, 9, DIM)
         block(GOOD_ITEMS, 192, math.ceil(len(GOOD_ITEMS) / 2), 82, '- BONUSES -', hexc('#7fffb0'))
-        block(BAD_ITEMS, 520, math.ceil(len(BAD_ITEMS) / 2), 100, '- HAZARDS: avoid them -', hexc('#ff6b6b'))
+        block(BAD_ITEMS, 516, math.ceil(len(BAD_ITEMS) / 2), 84, '- HAZARDS: avoid them -', hexc('#ff6b6b'))
         omni = self.cfg['fireMode'] == 'omni'
         cy = 446
         if self.pad.last_used:
@@ -230,6 +235,41 @@ class ScreensMixin:
         text(cv, what, W / 2, H / 2 + 140, 13, (232, 255, 255))
         text(cv, 'D-PAD select  ·  A confirm  ·  B title screen' if self.pad.last_used
              else 'UP/DOWN select  ·  ENTER confirm  ·  ESC title screen', W / 2, H / 2 + 168, 13, DIM)
+
+    def draw_initials(self):
+        cv = self.cv
+        self.overlay(0.85)
+        text(cv, 'NEW HIGH SCORE!', W / 2, 150, 34, YELLOW, blur=10)
+        text(cv, str(self.score), W / 2, 196, 24, (232, 255, 255), blur=4)
+        text(cv, 'ENTER YOUR INITIALS', W / 2, 250, 16, TEXT)
+        for i in range(3):
+            x, sel = W / 2 + (i - 1) * 64, i == self.entry.pos
+            text(cv, self.entry.letters[i], x, 316, 52, YELLOW if sel else CYAN, blur=10 if sel else 5)
+            if sel and int(self.time * 3) % 2 == 0:
+                rect(cv, YELLOW, (x - 20, 350, 40, 4))
+        hint = ('D-PAD UP/DOWN letter  ·  LEFT/RIGHT move  ·  A done  ·  B back' if self.pad.last_used
+                else 'TYPE LETTERS or UP/DOWN  ·  LEFT/RIGHT move  ·  ENTER done')
+        text(cv, hint, W / 2, 400, 13, DIM)
+
+    def draw_scores(self):
+        cv = self.cv
+        self.panel('HIGH SCORES')
+        lab = hexc('#6fa8c8')
+        for label, x in (('RANK', 150), ('NAME', 270), ('SCORE', 420), ('WAVE', 550)):
+            text(cv, label, x, 96, 12, lab)
+        rows = self.cfg['scores']
+        for i in range(MAX_SCORES):
+            y, r, hl = 132 + i * 36, rows[i] if i < len(rows) else None, i == self.score_highlight
+            if hl:
+                rect(cv, (40, 36, 14), (110, y - 15, W - 220, 30))
+            col = (YELLOW if int(self.time * 4) % 2 else WHITE) if hl else YELLOW if i == 0 else TEXT
+            blur = 4 if hl else 0
+            text(cv, f'{i + 1:02d}', 150, y, 18, col, blur=blur)
+            text(cv, r['i'] if r else '...', 270, y, 18, col, blur=blur)
+            text(cv, f"{r['s']:07d}" if r else '-------', 420, y, 18, col, blur=blur)
+            text(cv, str(r['w']) if r and r['w'] else '-', 550, y, 18, col, blur=blur)
+        if int(self.time * 2) % 2 == 0:
+            text(cv, 'PRESS A TO CONTINUE' if self.pad.last_used else 'PRESS ENTER TO CONTINUE', W / 2, H - 42, 14, YELLOW, blur=4)
 
     def panel(self, title):
         self.overlay(1)
@@ -305,10 +345,10 @@ class ScreensMixin:
             def lst(kinds):
                 for k in kinds:
                     I = ITEMS[k]
-                    self.draw_item(k, L + 30, y[0] + 4, 0.75)
+                    self.draw_item(k, L + 30, y[0] + 4, 0.7)
                     text(cv, I['name'].ljust(8), L + 52, y[0] + 4, 12, I['c'], 'left')
                     text(cv, I['info'], L + 130, y[0] + 4, 11, TEXT, 'left')
-                    y[0] += 22
+                    y[0] += 20
             head('BONUSES')
             lst(GOOD_ITEMS)
             y[0] += 4
@@ -326,7 +366,7 @@ class ScreensMixin:
         cv = self.cv
         self.panel('OPTIONS')
         for i, label in enumerate(self.OPTIONS):
-            y = 112 + i * 60
+            y = 104 + i * 56
             sel = i == self.opt_idx
             if sel:
                 rect(cv, (8, 26, 32), (60, y - 22, W - 120, 56))

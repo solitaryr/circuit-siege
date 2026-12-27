@@ -101,10 +101,10 @@ intruders, and bonuses and hazards.
 
 ![How to play: intruders](../screenshots/python-help.png)
 
-## Settings and high score
+## Settings and high scores
 
-Your settings (fire mode, music volume, sound, key bindings) and high score are
-saved to:
+Your settings (fire mode, music volume, sound, key bindings) and the high score
+table (top 10, with initials) are saved to:
 
 | OS | File |
 |---|---|

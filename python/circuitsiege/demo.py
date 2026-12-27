@@ -25,11 +25,13 @@ class DemoMixin:
         self.start_wave(random.randint(2, 5))      # several intruder types on show
         self.ai.move = self.ai.fire = None
 
-    def end_demo(self):
+    def end_demo(self, show_scores=False):
         self.demo = self.audio.demo = False
         self.to_title()
         self.score, self.wave, self.lives = 0, 1, 3  # don't leave the demo's numbers in the HUD
         self.title_idle = 0.0
+        if show_scores and self.cfg['scores']:       # attract loop: show the table for a while
+            self.menu, self.menu_t, self.score_highlight = 'scores', 8.0, -1
 
     def user_activity(self):
         """Real input: leave the demo (input is swallowed) or restart the title idle timer."""

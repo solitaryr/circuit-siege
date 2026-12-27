@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from .tables import MUSIC_LEVELS
+from .tables import MAX_SCORES, MUSIC_LEVELS
 
 
 # ============================================================
@@ -63,13 +63,18 @@ CONFIG_FILE = os.path.join(config_dir(), 'settings.json')
 
 
 def load_config():
-    cfg = dict(fireMode='omni', sound=True, music=2, keys={k: list(v) for k, v in DEFAULT_KEYS.items()}, hi=0)
+    cfg = dict(fireMode='omni', sound=True, music=2, keys={k: list(v) for k, v in DEFAULT_KEYS.items()}, hi=0,
+               scores=[], initials='AAA')
     try:
         with open(CONFIG_FILE) as f:
             saved = json.load(f)
         for k in ('fireMode', 'sound', 'music', 'hi'):
             if k in saved:
                 cfg[k] = saved[k]
+        if isinstance(saved.get('scores'), list):
+            cfg['scores'] = saved['scores']
+        if isinstance(saved.get('initials'), str):
+            cfg['initials'] = saved['initials']
         if isinstance(saved.get('keys'), dict):
             for a in DEFAULT_KEYS:
                 v = saved['keys'].get(a)
@@ -90,7 +95,25 @@ def load_config():
         cfg['fireMode'] = 'omni'
     if not isinstance(cfg['music'], int) or not 0 <= cfg['music'] < len(MUSIC_LEVELS):
         cfg['music'] = 2
+    cfg['scores'] = clean_scores(cfg['scores'], cfg.get('hi', 0))
+    if not (isinstance(cfg['initials'], str) and len(cfg['initials']) == 3 and cfg['initials'].isalpha() and cfg['initials'].isupper()):
+        cfg['initials'] = 'AAA'
     return cfg
+
+
+def clean_scores(rows, legacy_hi=0):
+    """Validate the saved high score table: [{'i': 'ABC', 's': score, 'w': wave}], best first."""
+    good = []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        i, s_, w = r.get('i'), r.get('s'), r.get('w', 0)
+        if (isinstance(i, str) and len(i) == 3 and all(c.isupper() or c == '-' for c in i)
+                and isinstance(s_, int) and not isinstance(s_, bool) and 0 < s_ <= 10 ** 9):
+            good.append({'i': i, 's': s_, 'w': w if isinstance(w, int) and not isinstance(w, bool) and 0 <= w < 10000 else 0})
+    if not good and isinstance(legacy_hi, int) and legacy_hi > 0:
+        good.append({'i': '---', 's': legacy_hi, 'w': 0})         # carry over the old single high score
+    return sorted(good, key=lambda r: -r['s'])[:MAX_SCORES]
 
 
 def save_config(cfg):

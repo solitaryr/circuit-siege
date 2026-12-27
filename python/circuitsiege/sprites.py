@@ -120,6 +120,9 @@ class SpritesMixin:
             poly(cv, C, rot([(8, 0), (-5, 6), (-2, 0), (-5, -6)], -t * 9, x, y))
         if not decorate:
             return
+        if getattr(e, 'shielded', False):      # BARRIER shield
+            col = WHITE if int(self.time * 8) % 2 else (255, 128, 128)
+            lines(cv, col, rot(ngon(6, 19), self.time, x, y), 2, True)
         if self.state != 'title' and not self.menu and self.fx_on('freeze'):
             rect(cv, (191, 244, 255), (x - 15.5, y - 15.5, 31, 31), 1)
         elif self.state != 'title' and self.fx_on('frenzy') and int(self.time * 12 + e.seed) % 2:
@@ -187,11 +190,11 @@ class SpritesMixin:
         lw = max(1, round(1.6 * sc))
         if kind == 'data':
             text(cv, '$', x, y + 1, max(7, round(13 * sc)), G)
-        elif kind == 'shield':
+        elif kind in ('shield', 'barrier'):    # BARRIER reuses the shield emblem in hazard colours
             lines(cv, G, P([(0, -7), (6, -4), (5, 3), (0, 7), (-5, 3), (-6, -4)]), lw, True)
         elif kind == 'rapid':
             poly(cv, G, P([(2, -8), (-4, 1), (0, 1), (-2, 8), (4, -1), (0, -1)]))
-        elif kind == 'freeze':
+        elif kind in ('freeze', 'stun'):       # STUN reuses the snowflake in hazard colours
             for i in range(3):
                 a = i * math.pi / 3
                 line(cv, G, (x + math.cos(a) * 7 * sc, y + math.sin(a) * 7 * sc), (x - math.cos(a) * 7 * sc, y - math.sin(a) * 7 * sc), lw)
@@ -261,6 +264,13 @@ class SpritesMixin:
             if it.t < 2 and int(self.time * 10) % 2:
                 continue
             self.draw_item(it.kind, sx(it.gx) + self._ox, sy(it.gy) + math.sin(self.time * 5 + it.gx) * 2 + self._oy)
+
+    def draw_stun(self):
+        if not self.fx_on('stun') or self.state != 'play':
+            return
+        x, y = sx(self.player.gx) + self._ox, sy(self.player.gy) + self._oy
+        poly(self.cv, (191, 244, 255), [(x - 14, y - 14), (x + 14, y - 14), (x + 14, y + 14), (x - 14, y + 14)], 0, 46)
+        rect(self.cv, (191, 244, 255), (x - 14.5, y - 14.5, 29, 29), 2)
 
     def draw_shield(self):
         if not self.fx_on('shield') or self.state != 'play':
