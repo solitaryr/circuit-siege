@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-iIrLd2acfCGUWYw0o/pWdrK98OqCXhkgKz55964aV4o='; style-src 'sha256-aZZ/Cd1ITVP7d2IMdrBO4ddvi3ZJKnRP0VPHNzw0uPA='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -245,21 +246,29 @@ const FIRE_IDS = ['fireUp', 'fireLeft', 'fireDown', 'fireRight'];
 const cloneKeys = k => JSON.parse(JSON.stringify(k));
 
 const settings = { fireMode: 'omni', sound: true, music: 2, keys: cloneKeys(DEFAULT_KEYS) };   // music: index into MUSIC_LEVELS
-try { Object.assign(settings, JSON.parse(localStorage.getItem('circuitSiegeSettings') || '{}')); } catch (e) {}
-(function sanitizeKeys() {
-  const saved = settings.keys;
-  settings.keys = cloneKeys(DEFAULT_KEYS);
-  if (!saved || typeof saved !== 'object') return;
+// Load saved settings defensively: only known fields are copied, each one is type- and
+// range-checked, and anything malformed falls back to the default (never Object.assign
+// untrusted JSON, which could also smuggle in keys like "__proto__").
+(function loadSettings() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('circuitSiegeSettings') || 'null'); } catch (e) {}
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+  if (saved.fireMode === 'omni' || saved.fireMode === 'facing') settings.fireMode = saved.fireMode;
+  if (typeof saved.sound === 'boolean') settings.sound = saved.sound;
+  if (Number.isInteger(saved.music) && saved.music >= 0 && saved.music <= 3) settings.music = saved.music;   // index into MUSIC_LEVELS
+  const keys = saved.keys;
+  if (!keys || typeof keys !== 'object') return;
+  const validCode = c => typeof c === 'string' && /^[A-Za-z0-9]{1,24}$/.test(c) && !RESERVED.has(c);   // KeyboardEvent.code values
   for (const a of Object.keys(DEFAULT_KEYS)) {
-    if (!Array.isArray(saved[a])) continue;
-    settings.keys[a] = [0, 1].map(i => typeof saved[a][i] === 'string' && !RESERVED.has(saved[a][i]) ? saved[a][i] : null);
+    if (!Object.prototype.hasOwnProperty.call(keys, a) || !Array.isArray(keys[a])) continue;
+    settings.keys[a] = [0, 1].map(i => validCode(keys[a][i]) ? keys[a][i] : null);
   }
 })();
 muted = !settings.sound;
 
-let bindMap = {};               // code -> action id
+let bindMap = Object.create(null);   // code -> action id (no prototype, so no inherited keys)
 function rebuildBindings() {
-  bindMap = {};
+  bindMap = Object.create(null);
   for (const a in settings.keys) for (const c of settings.keys[a]) if (c) bindMap[c] = a;
 }
 rebuildBindings();
@@ -952,7 +961,8 @@ function roundRect(g, x, y, w, h, r) {
 // ---------- Game state ----------
 let state = 'title';   // title | play | dying | gameover
 let paused = false;
-let score = 0, hi = +(localStorage.getItem('circuitSiegeHi') || 0), lives = 3, wave = 1, nextLife = 10000;
+const savedHi = Number(localStorage.getItem('circuitSiegeHi'));
+let score = 0, hi = Number.isFinite(savedHi) && savedHi > 0 ? Math.min(Math.floor(savedHi), 1e9) : 0, lives = 3, wave = 1, nextLife = 10000;
 let player, enemies = [], bullets = [], particles = [], floaters = [];
 let core = { ready: true, cd: 0 }, items = [], itemTimer = 8, fx = {}, rings = [];
 let waveInfo = null, banner = null, shake = 0, time = 0, deathTimer = 0;

@@ -342,10 +342,12 @@ hints.
 
 ```
 html/index.html          the browser game (HTML + CSS + JavaScript, single file)
+tools/update_csp.py      keeps the page's Content-Security-Policy hashes in sync
 python/circuit_siege.py  the desktop Python / pygame version (single file)
 python/requirements.txt  its dependencies (pygame, numpy)
 screenshots/             images used in the READMEs
-.github/workflows/       GitHub Pages deployment of html/
+.github/workflows/       GitHub Pages deployment of html/ (actions pinned to commit SHAs)
+.github/dependabot.yml   weekly update checks for those pinned actions
 archive/                 reference material (not used by the game, not published)
 ```
 
@@ -354,3 +356,19 @@ the top of each version and in `startWave()` / `spawnEnemy()` (browser) or
 `start_wave()` / `spawn_enemy()` (Python). The enemy, palette and pickup tables
 (`ETYPES`, `PALETTES`, `ITEMS`) match between the two versions. If you change
 the balance in one, change it in the other too.
+
+## Security
+
+The browser version is a single static page with no network access, no third-party
+code and no personal data. It stores only your settings and high score in the
+browser's local storage, and it validates both strictly when loading them.
+
+- **Content-Security-Policy:** the page allows nothing except its own inline
+  script and stylesheet, identified by their SHA-256 hashes. That blocks all
+  external scripts, network connections, frames, fonts and images.
+- **After editing `html/index.html`, run `python3 tools/update_csp.py`.** It
+  refreshes the hashes. If they're stale, browsers refuse to run the game, so the
+  deploy workflow runs `tools/update_csp.py --check` and won't publish a page
+  whose policy doesn't match.
+- **Deployment:** the GitHub Actions workflow uses the minimum permissions and
+  pins every action to an exact commit. Dependabot proposes updates weekly.
