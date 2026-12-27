@@ -5,7 +5,7 @@
 import pygame
 
 from .util import dbg, DEBUG_INPUT, Obj
-from .tables import MUSIC_LEVELS, MUSIC_NAMES, TAP_MEMORY
+from .tables import GAMEPLAY_DEFAULTS, MUSIC_LEVELS, MUSIC_NAMES, TAP_MEMORY
 from .settings import ACTION_LABEL, ACTIONS, DEFAULT_KEYS, FIRE_ACT, FIRE_IDS, key_name, MOVE_ACT, RESERVED
 from .pads import NAV_CODE, stick_dir
 
@@ -19,53 +19,92 @@ class InputMixin:
         if self.state in ('play', 'dying'):
             self.paused = True
 
-    OPTIONS = ['FIRE MODE', 'CONTROLS', 'MUSIC', 'SOUND FX', 'HIGH SCORES', 'QUIT GAME', 'BACK']
+    OPTIONS = ['FIRE MODE', 'CONTROLS', 'GAMEPLAY', 'MUSIC', 'SOUND FX', 'HIGH SCORES', 'QUIT GAME', 'BACK']
+    GAMEPLAY = ['DIFFICULTY', 'STARTING DRONES', 'MINE LAYER', 'SHOT HAZARDS', 'FOES TAKE BONUSES',
+                'SCREEN SHAKE', 'REDUCE FLASHING', 'DEMO MODE', 'RESET TO DEFAULTS', 'BACK']
+    NO_LEFT_RIGHT = ('BACK', 'QUIT GAME', 'HIGH SCORES', 'RESET TO DEFAULTS')   # activated with Enter only
 
-    def option_value(self, i):
-        c = self.cfg
-        return [
-            f'< OMNI: {self.group_name(FIRE_IDS)} >' if c['fireMode'] == 'omni' else f'< FACING: {self.act_name("fire")} >',
-            'CONFIGURE >',
-            f'< {MUSIC_NAMES[c["music"]]} >',
-            '< ON >' if c['sound'] else '< OFF >',
-            'VIEW >',
-            'ENTER >',
-            '',
-        ][i]
+    @staticmethod
+    def _on_off(b):
+        return '< ON >' if b else '< OFF >'
 
-    def option_desc(self, i):
+    def option_value(self, label):
         c = self.cfg
-        return [
-            'Fire up/left/down/right with their own keys, independent of movement.' if c['fireMode'] == 'omni'
-            else f'{self.act_name("fire")} shoots the way you face. Hold {self.act_name("strafe")} to strafe.',
-            'Assign keys for movement and firing directions.',
-            'Background music volume. N toggles music in-game.',
-            'Synthesized sound effects. M toggles this in-game.',
-            'The top 10 scores with initials.',
-            'Close Circuit Siege (settings and high score are saved).',
-            '',
-        ][i]
+        return {
+            'FIRE MODE': f'< OMNI: {self.group_name(FIRE_IDS)} >' if c['fireMode'] == 'omni' else f'< FACING: {self.act_name("fire")} >',
+            'CONTROLS': 'CONFIGURE >',
+            'GAMEPLAY': 'ADJUST >',
+            'MUSIC': f'< {MUSIC_NAMES[c["music"]]} >',
+            'SOUND FX': self._on_off(c['sound']),
+            'HIGH SCORES': 'VIEW >',
+            'QUIT GAME': 'ENTER >',
+            'DIFFICULTY': f"< {c['difficulty'].upper()} >",
+            'STARTING DRONES': f"< {c['startDrones']} >",
+            'MINE LAYER': self._on_off(c['mineLayer']),
+            'SHOT HAZARDS': '< TRIGGER >' if c['shotHazards'] == 'trigger' else '< DESTROY +25 >',
+            'FOES TAKE BONUSES': self._on_off(c['foesTakeBonuses']),
+            'SCREEN SHAKE': self._on_off(c['shake']),
+            'REDUCE FLASHING': self._on_off(c['reduceFlashing']),
+            'DEMO MODE': self._on_off(c['demoMode']),
+        }.get(label, '')
 
-    def option_toggle(self, i, d):
+    def option_desc(self, label):
         c = self.cfg
-        if i == 0:
+        return {
+            'FIRE MODE': 'Fire up/left/down/right with their own keys, independent of movement.' if c['fireMode'] == 'omni'
+                         else f'{self.act_name("fire")} shoots the way you face. Hold {self.act_name("strafe")} to strafe.',
+            'CONTROLS': 'Assign keys for movement and firing directions.',
+            'GAMEPLAY': f"{c['difficulty'].upper()} · {c['startDrones']} drones · Mine Layer {'on' if c['mineLayer'] else 'off'} · more",
+            'MUSIC': 'Background music volume. N toggles music in-game.',
+            'SOUND FX': 'Synthesized sound effects. M toggles this in-game.',
+            'HIGH SCORES': 'The top 10 scores with initials.',
+            'QUIT GAME': 'Close Circuit Siege (settings and high scores are saved).',
+            'DIFFICULTY': {'easy': 'Slower intruders; slower, less frequent bolts.', 'normal': 'The standard game.',
+                           'hard': 'Faster intruders; faster, more frequent bolts.'}[c['difficulty']],
+            'STARTING DRONES': 'Drones at the start of a game, and after Continue.',
+            'MINE LAYER': 'One Mine Layer warps in each wave from wave 2.' if c['mineLayer'] else 'No Mine Layers.',
+            'SHOT HAZARDS': 'Shooting a hazard sets it off, as if touched.' if c['shotHazards'] == 'trigger'
+                            else 'Shooting a hazard destroys it safely for 25 points.',
+            'FOES TAKE BONUSES': 'Intruders and their bolts destroy bonuses they touch.' if c['foesTakeBonuses']
+                                 else 'Bonuses are safe: intruders and bolts pass over them.',
+            'SCREEN SHAKE': 'The board shakes on explosions and hits.',
+            'REDUCE FLASHING': 'Blinking and flicker are held steady.' if c['reduceFlashing'] else 'Normal blinking and flicker effects.',
+            'DEMO MODE': 'The game plays itself after 25 s on the title.' if c['demoMode'] else 'No self-playing demo.',
+            'RESET TO DEFAULTS': 'Restore every gameplay setting above.',
+        }.get(label, '')
+
+    def option_toggle(self, label, d):
+        c = self.cfg
+        flip = lambda k: c.__setitem__(k, not c[k])
+        if label == 'FIRE MODE':
             c['fireMode'] = 'facing' if c['fireMode'] == 'omni' else 'omni'
-        elif i == 1:
-            if d >= 0:
-                self.menu, self.key_row, self.key_col, self.capturing, self.key_msg = 'keys', 0, 0, False, None
-        elif i == 2:
+        elif label == 'CONTROLS' and d >= 0:
+            self.menu, self.key_row, self.key_col, self.capturing, self.key_msg = 'keys', 0, 0, False, None
+        elif label == 'GAMEPLAY' and d >= 0:
+            self.menu, self.gp_idx = 'gameplay', 0
+        elif label == 'MUSIC':
             n = len(MUSIC_LEVELS)
             c['music'] = (c['music'] + 1) % n if d == 0 else max(0, min(n - 1, c['music'] + d))
-        elif i == 3:
-            c['sound'] = not c['sound']
-        elif i == 4:
-            if d == 0:
-                self.menu, self.menu_t, self.score_highlight = 'scores', 0.0, -1
-        elif i == 5:
-            if d == 0:
-                self.quit = True
-        elif i == 6:
-            self.menu = None
+        elif label == 'SOUND FX':
+            flip('sound')
+        elif label == 'HIGH SCORES' and d == 0:
+            self.menu, self.menu_t, self.score_highlight = 'scores', 0.0, -1
+        elif label == 'QUIT GAME' and d == 0:
+            self.quit = True
+        elif label == 'DIFFICULTY':
+            order = ['normal', 'hard', 'easy']
+            c['difficulty'] = order[(order.index(c['difficulty']) + (-1 if d < 0 else 1)) % 3]
+        elif label == 'STARTING DRONES':
+            c['startDrones'] = 5 if c['startDrones'] == 3 else 3
+        elif label == 'SHOT HAZARDS':
+            c['shotHazards'] = 'destroy' if c['shotHazards'] == 'trigger' else 'trigger'
+        elif label in ('MINE LAYER', 'FOES TAKE BONUSES', 'SCREEN SHAKE', 'REDUCE FLASHING', 'DEMO MODE'):
+            flip({'MINE LAYER': 'mineLayer', 'FOES TAKE BONUSES': 'foesTakeBonuses', 'SCREEN SHAKE': 'shake',
+                  'REDUCE FLASHING': 'reduceFlashing', 'DEMO MODE': 'demoMode'}[label])
+        elif label == 'RESET TO DEFAULTS' and d == 0:
+            c.update(GAMEPLAY_DEFAULTS)
+        elif label == 'BACK':
+            self.menu = 'options' if self.menu == 'gameplay' else None
 
     def keys_menu_key(self, code, name, d):
         rows = len(ACTIONS) + 2
@@ -123,6 +162,9 @@ class InputMixin:
         if self.menu == 'keys':
             self.keys_menu_key(code, name, d)
             return
+        if self.menu == 'gameplay' and code == 'Escape':
+            self.menu = 'options'
+            return
         if self.menu == 'scores':                  # any key except a direction closes the table
             if not d:
                 self.menu, self.score_highlight, self.menu_t = None, -1, 0.0
@@ -135,15 +177,20 @@ class InputMixin:
                 self.help_page = (self.help_page + (1 if d == 'right' else 2)) % 3
                 self.audio.play('cancel')
             return
-        n = len(self.OPTIONS)
-        if d == 'up':
-            self.opt_idx = (self.opt_idx + n - 1) % n
-        elif d == 'down':
-            self.opt_idx = (self.opt_idx + 1) % n
+        gp = self.menu == 'gameplay'
+        items = self.GAMEPLAY if gp else self.OPTIONS
+        n = len(items)
+        if d in ('up', 'down'):
+            step = n - 1 if d == 'up' else 1
+            if gp:
+                self.gp_idx = (self.gp_idx + step) % n
+            else:
+                self.opt_idx = (self.opt_idx + step) % n
         elif d in ('left', 'right') or code in ('Enter', 'Space'):
-            if self.OPTIONS[self.opt_idx] in ('BACK', 'QUIT GAME', 'HIGH SCORES') and d in ('left', 'right'):
+            label = items[self.gp_idx if gp else self.opt_idx]
+            if label in self.NO_LEFT_RIGHT and d in ('left', 'right'):
                 return
-            self.option_toggle(self.opt_idx, -1 if d == 'left' else 1 if d == 'right' else 0)
+            self.option_toggle(label, -1 if d == 'left' else 1 if d == 'right' else 0)
             self.save()
             self.audio.play('cancel')
 

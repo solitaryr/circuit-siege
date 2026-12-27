@@ -9,6 +9,33 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-27
+
+### Added
+- **Options → GAMEPLAY** submenu (both versions), saved with your settings and
+  with Reset to defaults:
+  - **Difficulty** Easy / Normal / Hard: scales intruder speed, fire rate and
+    bolt speed. Points don't change.
+  - **Starting drones** 3 / 5.
+  - **Mine Layer** on / off.
+  - **Shot hazards** Trigger / Destroy +25.
+  - **Foes take bonuses** on / off.
+  - **Screen shake** on / off.
+  - **Reduce flashing** on / off.
+  - **Demo mode** on / off.
+- The high score table gains a **MODE** column: the difficulty letter, with 5
+  added for five starting drones.
+- Python tests for the gameplay options and bonus destruction (76 tests in
+  total).
+
+### Changed
+- Intruders and their bolts now destroy bonuses (both versions; on by default
+  and switchable in Options → GAMEPLAY). An intruder touching a bonus, or an
+  enemy bolt hitting one, removes it with a "LOST" note, and the bolt is used
+  up. Hazards are left alone, and phased Spectres pass over bonuses. The help
+  page's pickup notes mention this.
+- Python: the Options menus are looked up by item name instead of position.
+
 ## [1.7.0] - 2026-12-27
 
 ### Added
@@ -210,7 +237,8 @@ First public release of the browser version, playable at
 - A three-page how-to-play screen and an options menu.
 - Deployment to GitHub Pages via GitHub Actions.
 
-[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/solitaryr/circuit-siege/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/solitaryr/circuit-siege/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/solitaryr/circuit-siege/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/solitaryr/circuit-siege/compare/v1.5.0...v1.6.0

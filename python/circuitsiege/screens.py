@@ -25,7 +25,7 @@ class ScreensMixin:
         cv = self.cv
         world = cv
         ox = oy = 0
-        if self.shake > 0:
+        if self.shake > 0 and self.cfg['shake']:
             ox, oy = rand(-self.shake, self.shake), rand(-self.shake, self.shake)
         cv.blit(self.boards[(self.cycle - 1) % len(PALETTES)], (ox * gfx.S, oy * gfx.S))
         if self.board_fade:
@@ -64,7 +64,7 @@ class ScreensMixin:
             self.draw_title()
         if self.demo:
             text(cv, 'DEMO', W / 2, OY - 18, 18, MAGENTA, blur=6, alpha=int(255 * (0.65 + math.sin(self.time * 4) * 0.35)))
-            if int(self.time * 2) % 2 == 0:
+            if self.fl(2) == 0:
                 band = pygame.Surface((round(340 * gfx.S), round(30 * gfx.S)), pygame.SRCALPHA)
                 band.fill((2, 5, 11, 180))
                 cv.blit(band, ((W / 2 - 170) * gfx.S, (sy(NY - 1) - 50) * gfx.S))
@@ -89,6 +89,8 @@ class ScreensMixin:
             self.draw_help()
         elif self.menu == 'options':
             self.draw_options()
+        elif self.menu == 'gameplay':
+            self.draw_gameplay()
         elif self.menu == 'keys':
             self.draw_keys()
         if self.state == 'initials':
@@ -139,7 +141,7 @@ class ScreensMixin:
         low = ammo <= 10 and self.state != 'title'
         if self.state != 'title' and self.mine_stock > 0:
             text(cv, f'MINES {self.mine_stock}', W - 16, 14, 11, ITEMS['mines']['c'], 'right')
-        text(cv, 'CHARGE', ax, 14, 11, hexc('#ff6b6b') if low and int(self.time * 4) % 2 else lab, 'left')
+        text(cv, 'CHARGE', ax, 14, 11, hexc('#ff6b6b') if low and (self.cfg['reduceFlashing'] or self.fl(4)) else lab, 'left')
         seg = aw / MAX_AMMO
         for i in range(MAX_AMMO):
             c = (hexc('#ff6b6b') if low else CYAN) if i < ammo else (14, 38, 44)
@@ -173,7 +175,7 @@ class ScreensMixin:
     def draw_title(self):
         cv = self.cv
         self.overlay(0.82)
-        flick = 100 if random.random() < 0.03 else 255
+        flick = 100 if not self.cfg['reduceFlashing'] and random.random() < 0.03 else 255
         text(cv, 'CIRCUIT', W / 2, 96, 48, CYAN, blur=12, alpha=flick)
         text(cv, 'SIEGE', W / 2, 142, 48, MAGENTA, blur=12, alpha=flick)
         text(cv, 'Patrol the traces. Purge the intruders. Guard the core.', W / 2, 180, 13, TEXT)
@@ -208,7 +210,7 @@ class ScreensMixin:
             fire = f'FIRE: {self.group_name(FIRE_IDS)}' if omni else f'FIRE: {self.act_name("fire")}  ·  STRAFE: {self.act_name("strafe")}'
             text(cv, f'MOVE: {self.group_name(MOVE_IDS)}   ·   ' + fire + f'   ·   MINE: {self.act_name("mine")}', W / 2, cy, 13, TEXT)
             text(cv, 'H  HOW TO PLAY        O  OPTIONS        ESC  QUIT', W / 2, cy + 26, 14, MAGENTA, blur=4)
-        if int(self.time * 2) % 2 == 0:
+        if self.fl(2) == 0:
             text(cv, 'PRESS START' if self.pad.last_used else 'PRESS ENTER', W / 2, cy + 66, 22, YELLOW, blur=8)
         if self.pad.connected:
             text(cv, 'CONTROLLER READY', W / 2, cy + 92, 11, CYAN)
@@ -245,7 +247,7 @@ class ScreensMixin:
         for i in range(3):
             x, sel = W / 2 + (i - 1) * 64, i == self.entry.pos
             text(cv, self.entry.letters[i], x, 316, 52, YELLOW if sel else CYAN, blur=10 if sel else 5)
-            if sel and int(self.time * 3) % 2 == 0:
+            if sel and self.fl(3) == 0:
                 rect(cv, YELLOW, (x - 20, 350, 40, 4))
         hint = ('D-PAD UP/DOWN letter  ·  LEFT/RIGHT move  ·  A done  ·  B back' if self.pad.last_used
                 else 'TYPE LETTERS or UP/DOWN  ·  LEFT/RIGHT move  ·  ENTER done')
@@ -255,20 +257,22 @@ class ScreensMixin:
         cv = self.cv
         self.panel('HIGH SCORES')
         lab = hexc('#6fa8c8')
-        for label, x in (('RANK', 150), ('NAME', 270), ('SCORE', 420), ('WAVE', 550)):
+        for label, x in (('RANK', 130), ('NAME', 235), ('SCORE', 365), ('WAVE', 480), ('MODE', 575)):
             text(cv, label, x, 96, 12, lab)
         rows = self.cfg['scores']
         for i in range(MAX_SCORES):
             y, r, hl = 132 + i * 36, rows[i] if i < len(rows) else None, i == self.score_highlight
             if hl:
                 rect(cv, (40, 36, 14), (110, y - 15, W - 220, 30))
-            col = (YELLOW if int(self.time * 4) % 2 else WHITE) if hl else YELLOW if i == 0 else TEXT
+            col = (YELLOW if self.fl(4) else WHITE) if hl else YELLOW if i == 0 else TEXT
             blur = 4 if hl else 0
-            text(cv, f'{i + 1:02d}', 150, y, 18, col, blur=blur)
-            text(cv, r['i'] if r else '...', 270, y, 18, col, blur=blur)
-            text(cv, f"{r['s']:07d}" if r else '-------', 420, y, 18, col, blur=blur)
-            text(cv, str(r['w']) if r and r['w'] else '-', 550, y, 18, col, blur=blur)
-        if int(self.time * 2) % 2 == 0:
+            text(cv, f'{i + 1:02d}', 130, y, 18, col, blur=blur)
+            text(cv, r['i'] if r else '...', 235, y, 18, col, blur=blur)
+            text(cv, f"{r['s']:07d}" if r else '-------', 365, y, 18, col, blur=blur)
+            text(cv, str(r['w']) if r and r['w'] else '-', 480, y, 18, col, blur=blur)
+            text(cv, r.get('m') or '-' if r else '-', 575, y, 18, col, blur=blur)
+        text(cv, 'MODE: E / N / H = easy / normal / hard difficulty, 5 = five starting drones', W / 2, H - 70, 11, hexc('#4f7f9c'))
+        if self.fl(2) == 0:
             text(cv, 'PRESS A TO CONTINUE' if self.pad.last_used else 'PRESS ENTER TO CONTINUE', W / 2, H - 42, 14, YELLOW, blur=4)
 
     def panel(self, title):
@@ -355,28 +359,36 @@ class ScreensMixin:
             head('HAZARDS')
             lst(BAD_ITEMS)
             y[0] += 6
-            line('Pickups appear at random junctions and vanish after 8 seconds (they blink')
-            line('first). Shooting a hazard sets it off too; shots pass over bonuses.')
+            line('Pickups appear at junctions and vanish after 8 s. Intruders and their bolts')
+            line('destroy bonuses; shooting a hazard sets it off (your shots pass over bonuses).')
             line('Timed effects show in the bottom-right corner and end if you lose a drone.')
         text(cv, f'PAGE {self.help_page + 1}/3  ·  LEFT/RIGHT turn page', W / 2, H - 64, 12, DIM)
-        if int(self.time * 2) % 2 == 0:
+        if self.fl(2) == 0:
             text(cv, 'ESC / H / ENTER TO RETURN', W / 2, H - 42, 14, YELLOW, blur=4)
 
     def draw_options(self):
+        self.draw_menu_list('OPTIONS', self.OPTIONS, self.opt_idx, 100, 52)
+
+    def draw_gameplay(self):
+        self.draw_menu_list('GAMEPLAY', self.GAMEPLAY, self.gp_idx, 94, 44)
+
+    def draw_menu_list(self, title, labels, idx, top, step):
         cv = self.cv
-        self.panel('OPTIONS')
-        for i, label in enumerate(self.OPTIONS):
-            y = 104 + i * 56
-            sel = i == self.opt_idx
+        self.panel(title)
+        big = 18 if step >= 50 else 16
+        for i, label in enumerate(labels):
+            y = top + i * step
+            sel = i == idx
             if sel:
-                rect(cv, (8, 26, 32), (60, y - 22, W - 120, 56))
-                rect(cv, (50, 125, 135), (60, y - 22, W - 120, 56), 1)
+                hgt = min(step, 50)
+                rect(cv, (8, 26, 32), (60, y - 18, W - 120, hgt))
+                rect(cv, (50, 125, 135), (60, y - 18, W - 120, hgt), 1)
             if label == 'BACK':
                 text(cv, 'BACK', W / 2, y + 6, 18, YELLOW if sel else DIM, blur=5 if sel else 0)
                 continue
-            text(cv, label, 84, y, 18, WHITE if sel else DIM, 'left')
-            text(cv, self.option_value(i), W - 84, y, 18, YELLOW if sel else TEXT, 'right', blur=5 if sel else 0)
-            text(cv, self.option_desc(i), 84, y + 22, 12, hexc('#6f93ab'), 'left')
+            text(cv, label, 84, y, big, WHITE if sel else DIM, 'left')
+            text(cv, self.option_value(label), W - 84, y, big, YELLOW if sel else TEXT, 'right', blur=5 if sel else 0)
+            text(cv, self.option_desc(label), 84, y + (22 if step >= 50 else 18), 12, hexc('#6f93ab'), 'left')
         text(cv, 'UP/DOWN select  ·  LEFT/RIGHT/ENTER change  ·  ESC back', W / 2, H - 60, 13, DIM)
         text(cv, 'Settings are saved automatically.', W / 2, H - 40, 12, hexc('#4f7f9c'))
 
@@ -410,7 +422,7 @@ class ScreensMixin:
                 if cell_sel:
                     rect(cv, YELLOW if self.capturing else (70, 180, 195), (col_x[c] - cell_w / 2, y - 11, cell_w, 23), 1)
                 if cell_sel and self.capturing:
-                    if int(self.time * 3) % 2 == 0:
+                    if self.fl(3) == 0:
                         text(cv, 'PRESS A KEY', col_x[c], y, 13, YELLOW, blur=4)
                 else:
                     text(cv, key_name(ks[c]), col_x[c], y, 14, (YELLOW if cell_sel else (232, 255, 255)) if ks[c] else dim)

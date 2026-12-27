@@ -129,6 +129,7 @@ def build_sfx():
         'recharge': mix([(tone(f, 0.12, 'triangle', 0.06), i * 0.06) for i, f in enumerate([523, 659, 784, 1046])]),
         'packet':   mix([(tone(f, 0.08, 'square', 0.04), i * 0.05) for i, f in enumerate([880, 1320, 1760])]),
         'drop':     tone(520, 0.09, 'square', 0.04, 260),
+        'lost':     tone(500, 0.2, 'triangle', 0.05, 140),
         'boom':     mix([(noise(0.55, 0.3, 0.45), 0), (tone(130, 0.5, 'sawtooth', 0.07, 40), 0)]),
         'power':    mix([(tone(f, 0.1, 'triangle', 0.06), i * 0.05) for i, f in enumerate([523, 784, 1046, 1568])]),
         'malus':    mix([(tone(400, 0.35, 'sawtooth', 0.06, 90), 0), (tone(415, 0.35, 'square', 0.03, 95), 0.04)]),

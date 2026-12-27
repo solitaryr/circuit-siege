@@ -117,6 +117,15 @@ BAD_ITEMS = [k for k, v in ITEMS.items() if not v['good']]
 ITEM_LIFE, MAX_ITEMS = 8, 2
 SHIELD_RAM_CD = 0.4       # while shielded, the same intruder can be rammed again after this long
 MAX_SCORES = 10           # high score table size
+# Options > GAMEPLAY toggles (saved with the other settings)
+GAMEPLAY_DEFAULTS = dict(difficulty='normal', startDrones=3, mineLayer=True, shotHazards='trigger',
+                         foesTakeBonuses=True, shake=True, reduceFlashing=False, demoMode=True)
+# DIFFICULTY scales intruder speed, the delay between their shots, and bolt speed (not points)
+DIFFICULTY = {
+    'easy':   dict(speed=0.8, fire=1.4,  bolt=0.85, tag='E'),
+    'normal': dict(speed=1.0, fire=1.0,  bolt=1.0,  tag='N'),
+    'hard':   dict(speed=1.2, fire=0.75, bolt=1.15, tag='H'),
+}
 # Mines (from the MINES bonus): dropped where the drone is, armed after MINE_ARM seconds; an
 # intruder touching an armed mine sets it off, hitting every intruder within MINE_RADIUS cells
 # MINE_HITS times. Mines never hurt the drone.

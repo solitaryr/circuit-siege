@@ -181,6 +181,31 @@ class PickupTests(unittest.TestCase):
             else:
                 self.assertIn(kind, g.fx, kind)
 
+    def test_intruders_and_their_bolts_destroy_bonuses_but_not_hazards(self):
+        g = self.g
+        g.player.gx, g.player.gy = 9.0, 7.0                  # well away from everything
+        g.items = [Obj(kind='data', gx=2, gy=2, t=8.0), Obj(kind='drain', gx=4, gy=2, t=8.0), Obj(kind='rapid', gx=7, gy=2, t=8.0)]
+        place_enemy(g, 1, gx=2, gy=2)                         # sits on the Data bonus
+        place_enemy(g, 1, gx=4, gy=2)                         # sits on the Drain hazard
+        g.bullets.append(Obj(gx=6.2, gy=2.0, dx=1, dy=0, speed=0, owner='e', fast=False, color=(255, 0, 0), dead=False))
+        g.bullets[-1].gx = 7.0                                # an enemy bolt reaching the Rapid bonus
+        score, fx = g.score, dict(g.fx)
+        run(g, 1 / 60)
+        self.assertEqual([i.kind for i in g.items], ['drain'])
+        self.assertFalse(any(b.owner == 'e' for b in g.bullets))   # the bolt was used up
+        self.assertEqual((g.score, g.fx), (score, fx))              # no bonus effects happened
+
+    def test_option_lets_bonuses_survive_intruders(self):
+        g = self.g
+        g.cfg['foesTakeBonuses'] = False
+        g.player.gx, g.player.gy = 9.0, 7.0
+        g.items = [Obj(kind='data', gx=2, gy=2, t=8.0), Obj(kind='rapid', gx=7, gy=2, t=8.0)]
+        place_enemy(g, 1, gx=2, gy=2)
+        g.bullets.append(Obj(gx=7.0, gy=2.0, dx=1, dy=0, speed=0, owner='e', fast=False, color=(255, 0, 0), dead=False))
+        run(g, 1 / 60)
+        self.assertEqual(sorted(i.kind for i in g.items), ['data', 'rapid'])
+        self.assertTrue(any(b.owner == 'e' for b in g.bullets))   # the bolt passes over
+
     def test_timed_effects_end_with_the_drone(self):
         g = self.g
         give(g, 'shield')

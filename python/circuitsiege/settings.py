@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from .tables import MAX_SCORES, MUSIC_LEVELS
+from .tables import DIFFICULTY, GAMEPLAY_DEFAULTS, MAX_SCORES, MUSIC_LEVELS
 
 
 # ============================================================
@@ -64,11 +64,11 @@ CONFIG_FILE = os.path.join(config_dir(), 'settings.json')
 
 def load_config():
     cfg = dict(fireMode='omni', sound=True, music=2, keys={k: list(v) for k, v in DEFAULT_KEYS.items()}, hi=0,
-               scores=[], initials='AAA')
+               scores=[], initials='AAA', **GAMEPLAY_DEFAULTS)
     try:
         with open(CONFIG_FILE) as f:
             saved = json.load(f)
-        for k in ('fireMode', 'sound', 'music', 'hi'):
+        for k in ('fireMode', 'sound', 'music', 'hi', *GAMEPLAY_DEFAULTS):
             if k in saved:
                 cfg[k] = saved[k]
         if isinstance(saved.get('scores'), list):
@@ -95,6 +95,15 @@ def load_config():
         cfg['fireMode'] = 'omni'
     if not isinstance(cfg['music'], int) or not 0 <= cfg['music'] < len(MUSIC_LEVELS):
         cfg['music'] = 2
+    for k in ('foesTakeBonuses', 'mineLayer', 'shake', 'reduceFlashing', 'demoMode'):
+        if not isinstance(cfg[k], bool):
+            cfg[k] = GAMEPLAY_DEFAULTS[k]
+    if cfg['difficulty'] not in DIFFICULTY:
+        cfg['difficulty'] = 'normal'
+    if cfg['startDrones'] not in (3, 5) or isinstance(cfg['startDrones'], bool):
+        cfg['startDrones'] = 3
+    if cfg['shotHazards'] not in ('trigger', 'destroy'):
+        cfg['shotHazards'] = 'trigger'
     cfg['scores'] = clean_scores(cfg['scores'], cfg.get('hi', 0))
     if not (isinstance(cfg['initials'], str) and len(cfg['initials']) == 3 and cfg['initials'].isalpha() and cfg['initials'].isupper()):
         cfg['initials'] = 'AAA'
@@ -110,9 +119,11 @@ def clean_scores(rows, legacy_hi=0):
         i, s_, w = r.get('i'), r.get('s'), r.get('w', 0)
         if (isinstance(i, str) and len(i) == 3 and all(c.isupper() or c == '-' for c in i)
                 and isinstance(s_, int) and not isinstance(s_, bool) and 0 < s_ <= 10 ** 9):
-            good.append({'i': i, 's': s_, 'w': w if isinstance(w, int) and not isinstance(w, bool) and 0 <= w < 10000 else 0})
+            m = r.get('m', '')
+            good.append({'i': i, 's': s_, 'w': w if isinstance(w, int) and not isinstance(w, bool) and 0 <= w < 10000 else 0,
+                         'm': m if isinstance(m, str) and m in ('E', 'N', 'H', 'E5', 'N5', 'H5') else ''})
     if not good and isinstance(legacy_hi, int) and legacy_hi > 0:
-        good.append({'i': '---', 's': legacy_hi, 'w': 0})         # carry over the old single high score
+        good.append({'i': '---', 's': legacy_hi, 'w': 0, 'm': ''})   # carry over the old single high score
     return sorted(good, key=lambda r: -r['s'])[:MAX_SCORES]
 
 

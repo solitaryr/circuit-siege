@@ -184,6 +184,27 @@ assign these actions, each with a primary key and an alternate key:
 Settings, key bindings and your high score are saved in the browser's local
 storage.
 
+### Gameplay options
+
+**Options → Gameplay** holds the settings that change how the game plays. They're
+saved with your other settings, and **Reset to defaults** restores all of them.
+
+| Setting | Choices (default first) | Effect |
+|---|---|---|
+| **Difficulty** | Normal · Hard · Easy | Hard makes intruders 20% faster, with bolts 15% faster and fired more often. Easy is 20% slower, with slower, rarer bolts. Point values don't change. |
+| **Starting drones** | 3 · 5 | Drones at the start of a game and after Continue. |
+| **Mine Layer** | On · Off | Whether a Mine Layer warps in each wave from wave 2. |
+| **Shot hazards** | Trigger · Destroy +25 | Trigger: shooting a hazard sets it off. Destroy: shooting one removes it safely for 25 points (the original rule). |
+| **Foes take bonuses** | On · Off | Whether intruders and their bolts destroy bonuses they touch. |
+| **Screen shake** | On · Off | The board shaking on explosions and hits. |
+| **Reduce flashing** | Off · On | Holds blinking, flicker and jitter steady, for light-sensitive players. The invulnerable drone stays visible instead of blinking (translucent in the browser, solid in Python), and warnings stay lit. |
+| **Demo mode** | On · Off | Whether the game plays itself after 25 seconds on the title screen. |
+
+High scores record the mode they were set in: **E**, **N** or **H** for the
+difficulty, with **5** added for five starting drones (for example **H5**).
+
+![Gameplay options](screenshots/gameplay-options.png)
+
 ### Music
 
 The game has an original synthwave soundtrack, generated note by note at
@@ -312,6 +333,10 @@ Pickups appear at random junctions, at most two at a time, and vanish after 8
 seconds, blinking first. **Bonuses** have round frames. **Hazards** are red
 diamonds: **avoid them**. Shooting a hazard sets it off, from any distance,
 exactly as if you had touched it. Your shots pass over bonuses.
+**Intruders compete for bonuses too:** an intruder touching a bonus, or an
+enemy bolt hitting one, destroys it ("LOST"), and the bolt is used up.
+Hazards are left alone. To keep bonuses safe from intruders, turn off **Options → Gameplay →
+Foes take bonuses**; enemy bolts then pass over them too.
 
 | Bonus | Effect |
 |---|---|

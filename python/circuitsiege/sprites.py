@@ -16,8 +16,8 @@ class SpritesMixin:
 
     # ---- sprites ----
     def draw_player(self, p, x, y, title=False):
-        if not title and p.inv > 0 and int(self.time * 12) % 2 == 0:
-            return
+        if not title and p.inv > 0 and not self.cfg['reduceFlashing'] and self.fl(12) == 0:
+            return                             # blinks while invulnerable (held steady with REDUCE FLASHING)
         cv = self.cv
         a = ANG[p.face]
         glow(cv, x, y, CYAN, 22, 0.35)
@@ -47,8 +47,9 @@ class SpritesMixin:
             k = e.morph / 0.45
             circle(cv, C, x, y, 10 + (1 - k) * 18, 2, int(255 * k))
         if e.type == 'glitch':
-            jx = rand(-3, 3) if random.random() < 0.15 else 0
-            jy = rand(-2, 2) if random.random() < 0.15 else 0
+            calm = self.cfg['reduceFlashing']
+            jx = rand(-3, 3) if not calm and random.random() < 0.15 else 0
+            jy = rand(-2, 2) if not calm and random.random() < 0.15 else 0
             a = math.pi / 4 + math.sin(t * 3) * 0.15
             sq = lambda ox_, oy_, s: rot([(ox_, oy_), (ox_ + s, oy_), (ox_ + s, oy_ + s), (ox_, oy_ + s)], a, x, y)
             poly(cv, pal['enemy_c']['alt'], sq(-9 + jx - 2, -9 + jy, 18), 0, 128)
@@ -66,7 +67,7 @@ class SpritesMixin:
             circle(cv, WHITE, x, y, 1.6)
         elif e.type == 'spectre':
             if e.phased:
-                ga = int(255 * (0.15 + (0.1 if math.sin(t * 40) > 0 else 0)))
+                ga = int(255 * (0.15 + (0.1 if not self.cfg['reduceFlashing'] and math.sin(t * 40) > 0 else 0)))
             elif e.phase_t % SPECTRE_CYCLE > SPECTRE_SOLID - 0.4:
                 ga = 140
             else:
@@ -106,7 +107,7 @@ class SpritesMixin:
             poly(cv, C, rot([(-11, -6), (9, -6), (14, 0), (9, 6), (-11, 6), (-14, 0)], a, x, y))
             poly(cv, (0, 0, 0), rot([(-9, -3), (5, -3), (5, 3), (-9, 3)], a, x, y), 0, 190)
             mx, my = rot([(-3, 0)], a, x, y)[0]
-            blink = getattr(e, 'lay_t', 9) < 0.6 and int(self.time * 12) % 2
+            blink = getattr(e, 'lay_t', 9) < 0.6 and self.fl(12)
             circle(cv, (255, 208, 208) if blink else EMINE_COLOR, mx, my, 2.6)
         elif e.type == 'daemon':
             glow(cv, x, y, C, 28, 0.35)
@@ -121,11 +122,11 @@ class SpritesMixin:
         if not decorate:
             return
         if getattr(e, 'shielded', False):      # BARRIER shield
-            col = WHITE if int(self.time * 8) % 2 else (255, 128, 128)
+            col = WHITE if self.fl(8) else (255, 128, 128)
             lines(cv, col, rot(ngon(6, 19), self.time, x, y), 2, True)
         if self.state != 'title' and not self.menu and self.fx_on('freeze'):
             rect(cv, (191, 244, 255), (x - 15.5, y - 15.5, 31, 31), 1)
-        elif self.state != 'title' and self.fx_on('frenzy') and int(self.time * 12 + e.seed) % 2:
+        elif self.state != 'title' and self.fx_on('frenzy') and (self.cfg['reduceFlashing'] or self.fl(12, e.seed)):
             circle(cv, (255, 64, 64), x, y, 17, 1, 180)
         if e.max_hp > 1:
             n, w = e.max_hp, 5
@@ -243,7 +244,7 @@ class SpritesMixin:
             pts = [(x + px, y + py) for px, py in star]
             poly(cv, (30, 6, 6), pts)
             poly(cv, EMINE_COLOR, pts, 2)
-            blink = armed and int(self.time * 5 + m.seed) % 2 == 0
+            blink = armed and self.fl(5, m.seed) == 0
             circle(cv, (255, 208, 208) if blink else (160, 24, 24) if armed else (58, 34, 34), x, y, 2.2)
 
     def draw_mines(self):
@@ -256,12 +257,12 @@ class SpritesMixin:
             for i in range(4):
                 a = math.pi / 4 + i * math.pi / 2
                 line(cv, C, (x + math.cos(a) * 6, y + math.sin(a) * 6), (x + math.cos(a) * 9, y + math.sin(a) * 9), 2)
-            blink = armed and int(self.time * 4 + m.seed) % 2 == 0
+            blink = armed and self.fl(4, m.seed) == 0
             circle(cv, (255, 59, 59) if blink else (106, 16, 16) if armed else (44, 58, 34), x, y, 2.2)
 
     def draw_items(self):
         for it in self.items:
-            if it.t < 2 and int(self.time * 10) % 2:
+            if it.t < 2 and self.fl(10):
                 continue
             self.draw_item(it.kind, sx(it.gx) + self._ox, sy(it.gy) + math.sin(self.time * 5 + it.gx) * 2 + self._oy)
 
@@ -275,7 +276,7 @@ class SpritesMixin:
     def draw_shield(self):
         if not self.fx_on('shield') or self.state != 'play':
             return
-        if self.fx['shield'] < 2 and int(self.time * 10) % 2:
+        if self.fx['shield'] < 2 and self.fl(10):
             return
         x, y = sx(self.player.gx) + self._ox, sy(self.player.gy) + self._oy
         C = ITEMS['shield']['c']

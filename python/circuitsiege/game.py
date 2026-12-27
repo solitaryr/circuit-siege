@@ -8,7 +8,7 @@ import random
 
 from .util import dbg, DEBUG_INPUT, hexc, is_int, Obj, rand, TAU
 from .grid import at_node, can_fire, can_go, CX, CY, DIR_LIST, DIRS, dist, NX, NY, OPP, step_move, sx, sy
-from .tables import CORE_CD, CYAN, DEMO_IDLE, MAX_SCORES, SHIELD_RAM_CD, ecolor, ETYPES, HIT_PTS, ITEM_LIFE, ITEMS, MAX_AMMO, MAX_ITEMS, MAX_MINES, MINE_ARM, MINE_HITS, MINE_RADIUS, LAY_MIN, LAY_MAX, EMINE_ARM, EMINE_PTS, MAX_EMINES, EMINE_COLOR, MAX_PLAYER_SHOTS, MUSIC_LEVELS, pal_for, PALETTES, SPECTRE_CYCLE, SPECTRE_SOLID, TIERS, WHITE
+from .tables import CORE_CD, CYAN, DEMO_IDLE, DIFFICULTY, MAX_SCORES, SHIELD_RAM_CD, ecolor, ETYPES, HIT_PTS, ITEM_LIFE, ITEMS, MAX_AMMO, MAX_ITEMS, MAX_MINES, MINE_ARM, MINE_HITS, MINE_RADIUS, LAY_MIN, LAY_MAX, EMINE_ARM, EMINE_PTS, MAX_EMINES, EMINE_COLOR, MAX_PLAYER_SHOTS, MUSIC_LEVELS, pal_for, PALETTES, SPECTRE_CYCLE, SPECTRE_SOLID, TIERS, WHITE
 from .settings import key_name, load_config, save_config
 from .gfx import build_board
 from .pads import Pads
@@ -31,6 +31,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         if self.cfg['scores']:
             self.hi = max(self.hi, self.cfg['scores'][0]['s'])
         self.entry, self.score_highlight, self.menu_t = None, -1, 0.0
+        self.gp_idx = 0
         self.boards = [build_board(p) for p in PALETTES]
         self.pads = Pads(enabled=use_pads)
         self.pad = Obj(connected=bool(self.pads.devices), last_used=False, move=None, fire=None,
@@ -141,7 +142,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         self.cycle = c
 
     def new_game(self):
-        self.score, self.lives, self.next_life = 0, 3, 10000
+        self.score, self.lives, self.next_life = 0, self.cfg['startDrones'], 10000
         self.cycle, self.board_fade = 1, None
         self.reset_world()
         self.reset_player()
@@ -151,7 +152,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
 
     def continue_game(self):
         w = self.wave
-        self.score, self.lives, self.next_life = 0, 3, 10000
+        self.score, self.lives, self.next_life = 0, self.cfg['startDrones'], 10000
         self.board_fade = None
         self.reset_world()
         self.reset_player()
@@ -176,7 +177,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
             self.toast = Obj(text=f'SYSTEM CYCLE {c}: {pal_for(c)["name"]} · INTRUDERS TAKE {c} HITS', until=self.time + 3.5)
         self.wave_info = Obj(total=8 + 2 * ((n - 1) % len(TIERS)) + 2 * (c - 1), spawned=0, timer=2.0,
                              max_alive=min(3 + n // 2, 8), queue=[], clear_t=0.0,
-                             layers=1 if n >= 2 else 0)        # mine layers still to warp in
+                             layers=1 if n >= 2 and self.cfg['mineLayer'] else 0)   # mine layers still to warp in
         self.emines = []
         cap = self.max_tier()
         if n == 1:
@@ -238,7 +239,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         if not nodes:
             return False
         gx, gy = random.choice(nodes)
-        e = Obj(gx=float(gx), gy=float(gy), dir=None, base_speed=min(1.6 + self.wave * 0.15, 3.6),
+        e = Obj(gx=float(gx), gy=float(gy), dir=None, base_speed=min(1.6 + self.wave * 0.15, 3.6) * DIFFICULTY[self.cfg['difficulty']]['speed'],
                 base_chase=min(0.3 + self.wave * 0.05, 0.75), warp=0.9, fire_cd=rand(1, 2.5),
                 seed=random.random() * 100)
         tier, cyc = spec if spec else (self.fresh_tier(), self.cycle)
@@ -311,7 +312,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
             return
         dx, dy = DIRS[d]
         self.bullets.append(Obj(gx=e.gx + dx * 0.3, gy=e.gy + dy * 0.3, dx=dx, dy=dy,
-                                speed=min((5 + self.wave * 0.35) * mul, 11), owner='e', fast=mul > 1,
+                                speed=min((5 + self.wave * 0.35) * mul, 11) * DIFFICULTY[self.cfg['difficulty']]['bolt'], owner='e', fast=mul > 1,
                                 color=pal_for(e.cycle)['bolt_c'], dead=False))
         if not quiet:
             self.audio.play('eshoot')
@@ -374,6 +375,10 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         if k not in ('emp', 'life'):
             self.audio.play('power' if I['good'] else 'malus')
 
+    def fl(self, rate, phase=0.0):
+        """Blink phase 0/1 at `rate` flips per second; held at 0 with REDUCE FLASHING on."""
+        return 0 if self.cfg['reduceFlashing'] else int(self.time * rate + phase) % 2
+
     # ---------------- high score table ----------------
     def qualifies(self, s):
         rows = self.cfg['scores']
@@ -385,7 +390,8 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
 
     def finish_entry(self):
         initials = ''.join(self.entry.letters)
-        row = {'i': initials, 's': self.score, 'w': self.wave}
+        mode = DIFFICULTY[self.cfg['difficulty']]['tag'] + ('5' if self.cfg['startDrones'] == 5 else '')
+        row = {'i': initials, 's': self.score, 'w': self.wave, 'm': mode}
         rows = sorted(self.cfg['scores'] + [row], key=lambda r: -r['s'])[:MAX_SCORES]
         self.cfg['scores'], self.cfg['initials'] = rows, initials
         self.score_highlight = next((n for n, r in enumerate(rows) if r is row), -1)
@@ -728,7 +734,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
             if T['fire'] and not e.phased:
                 e.fire_cd -= dt * (1.7 if frenzy else 1)
                 if e.fire_cd <= 0:
-                    base = max(0.9, 2.4 - self.wave * 0.12) * T['fire_mul']
+                    base = max(0.9, 2.4 - self.wave * 0.12) * T['fire_mul'] * DIFFICULTY[self.cfg['difficulty']]['fire']
                     e.fire_cd = base * rand(0.8, 1.3)
                     d = None
                     if is_int(e.gy) and is_int(p.gy) and round(e.gy) == round(p.gy) and abs(p.gx - e.gx) > 0.5:
@@ -777,9 +783,14 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 continue
             for it in list(self.items):
                 if not ITEMS[it.kind]['good'] and math.hypot(b.gx - it.gx, b.gy - it.gy) < 0.4:
-                    b.dead = True                  # shooting a hazard sets it off, from any distance
+                    b.dead = True
                     self.items.remove(it)
-                    self.apply_item(it)
+                    if self.cfg['shotHazards'] == 'trigger':   # Options > GAMEPLAY > SHOT HAZARDS
+                        self.apply_item(it)
+                    else:
+                        self.add_score(25, sx(it.gx), sy(it.gy) - 12, hexc('#ff8080'))
+                        self.burst(sx(it.gx), sy(it.gy), hexc('#ff4040'), 14, 120, 0.4)
+                        self.audio.play('cancel')
                     break
             if b.dead:
                 continue
@@ -826,6 +837,21 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 if e.warp <= 0 and not e.phased and dist(e, p) < 0.55:
                     self.kill_player()
                     break
+        # intruders and their bolts destroy any bonus they touch (hazards are left alone)
+        for it in list(self.items):
+            if not self.cfg['foesTakeBonuses'] or not ITEMS[it.kind]['good']:   # Options: FOES TAKE BONUSES
+                continue
+            hit = any(e.warp <= 0 and not e.phased and math.hypot(e.gx - it.gx, e.gy - it.gy) < 0.45 for e in self.enemies)
+            for b in self.bullets:
+                if hit:
+                    break
+                if not b.dead and b.owner == 'e' and math.hypot(b.gx - it.gx, b.gy - it.gy) < 0.4:
+                    b.dead = hit = True
+            if hit:
+                self.items.remove(it)
+                self.burst(sx(it.gx), sy(it.gy), ITEMS[it.kind]['c'], 16, 120, 0.45)
+                self.floaters.append(Obj(x=sx(it.gx), y=sy(it.gy) - 14, text='LOST', t=0.9, color=hexc('#ff8080')))
+                self.audio.play('lost')
         self.bullets = [b for b in self.bullets if not b.dead]
 
         if self.state == 'play' and wi.spawned >= wi.total and wi.layers == 0 and not self.enemies:
@@ -846,7 +872,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         self.poll_pad(dt)
         if self.state == 'title' and not self.menu:
             self.title_idle += dt
-            if self.title_idle >= DEMO_IDLE:
+            if self.title_idle >= DEMO_IDLE and self.cfg['demoMode']:
                 self.start_demo()
         elif not self.demo:
             self.title_idle = 0.0

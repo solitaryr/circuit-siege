@@ -71,7 +71,7 @@ class HighScoreTests(unittest.TestCase):
         key(g, pygame.K_UP)                                # third letter A -> B
         key(g, pygame.K_RETURN)
         self.assertEqual((g.state, g.menu), ('gameover', 'scores'))
-        self.assertEqual(g.cfg['scores'][0], {'i': 'JPB', 's': 5000, 'w': 1})
+        self.assertEqual(g.cfg['scores'][0], {'i': 'JPB', 's': 5000, 'w': 1, 'm': 'N'})
         self.assertEqual(settings.load_config()['scores'][0]['i'], 'JPB')
         key(g, pygame.K_RETURN)                            # close the table -> game over menu
         self.assertEqual((g.menu, g.state), (None, 'gameover'))
@@ -91,7 +91,7 @@ class HighScoreTests(unittest.TestCase):
     def test_saved_table_is_validated_and_old_high_score_carried_over(self):
         with open(settings.CONFIG_FILE, 'w') as f:
             json.dump({'hi': 7145, 'scores': [{'i': '<b>', 's': 9}, {'i': 'ZZZ', 's': -5}, 'junk', {'i': 'BOB', 's': 12.5}]}, f)
-        self.assertEqual(settings.load_config()['scores'], [{'i': '---', 's': 7145, 'w': 0}])
+        self.assertEqual(settings.load_config()['scores'], [{'i': '---', 's': 7145, 'w': 0, 'm': ''}])
 
     def test_demo_never_enters_the_table_and_attract_loop_shows_it(self):
         g = new_game()
@@ -110,7 +110,7 @@ class HighScoreTests(unittest.TestCase):
     def test_options_opens_the_table(self):
         g = new_game()
         key(g, pygame.K_o)
-        for _ in range(4):
+        for _ in range(g.OPTIONS.index('HIGH SCORES')):
             key(g, pygame.K_DOWN)
         key(g, pygame.K_RETURN)
         self.assertEqual(g.menu, 'scores')
