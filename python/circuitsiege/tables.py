@@ -86,11 +86,14 @@ ITEMS = {
     'rapid':   dict(name='RAPID',   good=True,  color='#ff9f1a', weight=12, dur=8,  tag='8 SEC',     info='Double fire rate, 6 shots, no charge used.'),
     'freeze':  dict(name='FREEZE',  good=True,  color='#bff4ff', weight=8,  dur=4,  tag='4 SEC',     info='Intruders and their bolts freeze solid.'),
     'emp':     dict(name='EMP',     good=True,  color='#c38bff', weight=7,  dur=0,  tag='HIT ALL',   info='Wipes all enemy bolts and hits every intruder.'),
+    'twin':    dict(name='TWIN',    good=True,  color='#ff8ad8', weight=10, dur=8,  tag='8 SEC',     info='Every shot also fires backwards, like a Sentinel.'),
     'life':    dict(name='1UP',     good=True,  color='#7fffb0', weight=3,  dur=0,  tag='+DRONE',    info='An extra drone.'),
     'drain':   dict(name='DRAIN',   good=False, color='#ff4040', weight=8,  dur=0,  tag='-50% CHG',  info='Halves your charge.'),
     'slug':    dict(name='SLUG',    good=False, color='#ff4040', weight=8,  dur=6,  tag='SLOW 6s',   info='Your drone moves at half speed.'),
     'frenzy':  dict(name='FRENZY',  good=False, color='#ff4040', weight=8,  dur=6,  tag='FAST FOES', info='Intruders move and fire faster.'),
     'lockout': dict(name='LOCKOUT', good=False, color='#ff4040', weight=6,  dur=12, tag='CORE OFF',  info='The recharge core shuts down for 12s.'),
+    'swarm':   dict(name='SWARM',   good=False, color='#ff4040', weight=6,  dur=0,  tag='+2 FOES',   info='Two extra Glitches warp in at the edges.'),
+    'blackout': dict(name='BLACKOUT', good=False, color='#ff4040', weight=6, dur=6, tag='DARK 6s',   info='The board goes dark except around your drone.'),
 }
 
 

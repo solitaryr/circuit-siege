@@ -4,7 +4,7 @@
 import unittest
 
 from _support import Obj, new_game, place_enemy, player_shots, pygame, run, start_playing
-from circuitsiege.grid import CX, CY
+from circuitsiege.grid import CX, CY, sx, sy
 
 
 def give(g, kind):
@@ -82,6 +82,40 @@ class PickupTests(unittest.TestCase):
         g.fire_dirs = ['right']
         run(g, 0.6)
         self.assertEqual([i.kind for i in g.items], ['data'])
+
+    def test_twin_fires_a_backwards_pair_for_one_charge(self):
+        g = self.g
+        g.player.gx, g.player.gy = 2.0, 2.0                 # away from the recharge core
+        give(g, 'twin')
+        ammo = g.player.ammo
+        g.fire_tap, g.fire_tap_t = 'up', 0.3
+        run(g, 1 / 60)
+        self.assertEqual(sorted(player_shots(g)), [(0, -1), (0, 1)])
+        self.assertEqual(g.player.ammo, ammo - 1)
+        self.assertEqual(g.shot_limit(), 6)
+        give(g, 'rapid')
+        self.assertEqual(g.shot_limit(), 12)
+
+    def test_swarm_adds_two_glitches_outside_the_wave_count(self):
+        g = self.g
+        spawned = g.wave_info.spawned
+        give(g, 'swarm')
+        self.assertEqual([e.type for e in g.enemies], ['glitch', 'glitch'])
+        self.assertEqual(g.wave_info.spawned, spawned)
+
+    def test_blackout_darkens_the_board_except_around_the_drone(self):
+        g = self.g
+        g.player.gx, g.player.gy = 2.0, 2.0
+        g.render()
+        far_before = sum(g.cv.get_at((560, 480))[:3])
+        give(g, 'blackout')
+        g.render()
+        near = sum(g.cv.get_at((sx(2) + 2, sy(2) + 2))[:3])
+        far = sum(g.cv.get_at((560, 480))[:3])
+        self.assertLess(far, max(8, far_before // 4))       # board far from the drone goes dark
+        self.assertGreater(near, far)                         # the drone's surroundings stay lit
+        run(g, 6.2)
+        self.assertNotIn('blackout', g.fx)
 
     def test_timed_effects_end_with_the_drone(self):
         g = self.g

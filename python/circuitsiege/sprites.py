@@ -205,6 +205,17 @@ class SpritesMixin:
         elif kind == 'lockout':
             rect(cv, G, (x - 4.5 * sc, y - 1 * sc, 9 * sc, 7 * sc))
             arc(cv, G, x, y - 1 * sc, 3.5 * sc, math.pi, TAU, lw)
+        elif kind == 'twin':                   # double-headed arrow
+            lines(cv, G, P([(-7, 0), (7, 0)]), lw)
+            lines(cv, G, P([(-4, -3), (-7, 0), (-4, 3)]), lw)
+            lines(cv, G, P([(4, -3), (7, 0), (4, 3)]), lw)
+        elif kind == 'swarm':                  # three intruder dots
+            for px, py in ((0, -4.5), (-4.5, 3.5), (4.5, 3.5)):
+                circle(cv, G, x + px * sc, y + py * sc, 2.3 * sc)
+        elif kind == 'blackout':               # crossed-out eye
+            lines(cv, G, P([(math.cos(i * TAU / 16) * 6, math.sin(i * TAU / 16) * 3.8) for i in range(16)]), lw, True)
+            circle(cv, G, x, y, 1.6 * sc)
+            lines(cv, G, P([(-6, 6), (6, -6)]), lw)
 
     def draw_items(self):
         for it in self.items:

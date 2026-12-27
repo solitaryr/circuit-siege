@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-uDzp/RwXqaxZXgLmvnCLWnj0qCgekFLVYFX7+iEjbMg='; style-src 'sha256-aZZ/Cd1ITVP7d2IMdrBO4ddvi3ZJKnRP0VPHNzw0uPA='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-yVhL2H6g3c/q2AHPvDCG3bVWsSB9nfrhzLVEZVZXgcw='; style-src 'sha256-aZZ/Cd1ITVP7d2IMdrBO4ddvi3ZJKnRP0VPHNzw0uPA='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -1272,11 +1272,14 @@ const ITEMS = {
   rapid:   { name: 'RAPID',   good: true,  color: '#ff9f1a', weight: 12, dur: 8,  tag: '8 SEC',    info: 'Double fire rate, 6 shots, no charge used.' },
   freeze:  { name: 'FREEZE',  good: true,  color: '#bff4ff', weight: 8,  dur: 4,  tag: '4 SEC',    info: 'Intruders and their bolts freeze solid.' },
   emp:     { name: 'EMP',     good: true,  color: '#c38bff', weight: 7,           tag: 'HIT ALL',  info: 'Wipes all enemy bolts and hits every intruder.' },
+  twin:    { name: 'TWIN',    good: true,  color: '#ff8ad8', weight: 10, dur: 8,  tag: '8 SEC',    info: 'Every shot also fires backwards, like a Sentinel.' },
   life:    { name: '1UP',     good: true,  color: '#7fffb0', weight: 3,           tag: '+DRONE',   info: 'An extra drone.' },
   drain:   { name: 'DRAIN',   good: false, color: '#ff4040', weight: 8,           tag: '-50% CHG', info: 'Halves your charge.' },
   slug:    { name: 'SLUG',    good: false, color: '#ff4040', weight: 8,  dur: 6,  tag: 'SLOW 6s',  info: 'Your drone moves at half speed.' },
   frenzy:  { name: 'FRENZY',  good: false, color: '#ff4040', weight: 8,  dur: 6,  tag: 'FAST FOES', info: 'Intruders move and fire faster.' },
   lockout: { name: 'LOCKOUT', good: false, color: '#ff4040', weight: 6,  dur: 12, tag: 'CORE OFF', info: 'The recharge core shuts down for 12s.' },
+  swarm:   { name: 'SWARM',   good: false, color: '#ff4040', weight: 6,           tag: '+2 FOES',  info: 'Two extra Glitches warp in at the edges.' },
+  blackout:{ name: 'BLACKOUT',good: false, color: '#ff4040', weight: 6,  dur: 6,  tag: 'DARK 6s',  info: 'The board goes dark except around your drone.' },
 };
 const GOOD_ITEMS = Object.keys(ITEMS).filter(k => ITEMS[k].good);
 const BAD_ITEMS = Object.keys(ITEMS).filter(k => !ITEMS[k].good);
@@ -1316,6 +1319,9 @@ function applyItem(it) {
     case 'life': lives++; sfx.life(); break;
     case 'drain': player.ammo = Math.floor(player.ammo / 2); break;
     case 'lockout': core.ready = false; core.cd = Math.max(core.cd, 0.01); break;
+    case 'swarm':                                  // two extra Glitches (not part of the wave count)
+      for (let i = 0; i < 2; i++) spawnEnemy({ tier: 1, cycle });
+      break;
   }
   if (it.kind !== 'emp' && it.kind !== 'life') (I.good ? sfx.power : sfx.malus)();
 }
@@ -1328,10 +1334,12 @@ function pendingCrossShot() {
   const d = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || tap;
   return d && !canFire(player, d) ? d : null;
 }
+// most player shots allowed on screen (Rapid doubles it, Twin doubles it again for the paired shots)
+function shotLimit() { return (fxOn('rapid') ? 6 : MAX_PLAYER_SHOTS) * (fxOn('twin') ? 2 : 1); }
 function shotReady() {
   const rapid = fxOn('rapid');
   const mine = bullets.filter(b => b.owner === 'p').length;
-  return player.fireCd <= 0.05 && (player.ammo > 0 || rapid) && mine < (rapid ? 6 : MAX_PLAYER_SHOTS);
+  return player.fireCd <= 0.05 && (player.ammo > 0 || rapid) && mine < shotLimit();
 }
 
 function updatePlayer(dt) {
@@ -1379,10 +1387,11 @@ function updatePlayer(dt) {
     if (p.ammo <= 0 && !rapid) {
       sfx.empty(); p.fireCd = 0.4;
       floaters.push({ x: sx(p.gx), y: sy(p.gy) - 18, text: 'NO CHARGE', t: 0.6, color: '#ff6b6b' });
-    } else if (mine < (rapid ? 6 : MAX_PLAYER_SHOTS) && canFire(p, fdir)) {
+    } else if (mine < shotLimit() && canFire(p, fdir)) {
       // (a cross-lane shot taken mid-lane waits until the drone reaches the next junction)
       const [dx, dy] = DIRS[fdir];
       bullets.push({ gx: p.gx + dx * 0.25, gy: p.gy + dy * 0.25, dx, dy, speed: 14, owner: 'p' });
+      if (fxOn('twin')) bullets.push({ gx: p.gx - dx * 0.25, gy: p.gy - dy * 0.25, dx: -dx, dy: -dy, speed: 14, owner: 'p' });
       if (!rapid) p.ammo--;
       p.fireCd = rapid ? 0.085 : 0.17;
       p.face = fdir;
@@ -1866,6 +1875,19 @@ function drawItem(kind, x, y, sc = 1) {
       ctx.fillRect(-4.5, -1, 9, 7);
       ctx.beginPath(); ctx.arc(0, -1, 3.5, Math.PI, 0); ctx.stroke();
       break;
+    case 'twin':    // double-headed arrow
+      ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0);
+      ctx.moveTo(-4, -3); ctx.lineTo(-7, 0); ctx.lineTo(-4, 3);
+      ctx.moveTo(4, -3); ctx.lineTo(7, 0); ctx.lineTo(4, 3); ctx.stroke();
+      break;
+    case 'swarm':   // three intruder dots
+      for (const [x, y] of [[0, -4.5], [-4.5, 3.5], [4.5, 3.5]]) { ctx.beginPath(); ctx.arc(x, y, 2.3, 0, Math.PI * 2); ctx.fill(); }
+      break;
+    case 'blackout': // crossed-out eye
+      ctx.beginPath(); ctx.ellipse(0, 0, 6, 3.8, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-6, 6); ctx.lineTo(6, -6); ctx.stroke();
+      break;
   }
   ctx.restore();
 }
@@ -1875,6 +1897,24 @@ function drawItems() {
     if (it.t < 2 && Math.floor(time * 10) % 2) continue;
     drawItem(it.kind, sx(it.gx), sy(it.gy) + Math.sin(time * 5 + it.gx) * 2);
   }
+}
+
+const shade = document.createElement('canvas');
+shade.width = W; shade.height = H;
+function drawBlackout() {
+  const g = shade.getContext('2d');
+  const x = sx(player.gx), y = sy(player.gy);
+  const fade = Math.min(1, fx.blackout / 0.6);            // eases back in over the last moment
+  g.globalCompositeOperation = 'source-over';
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = `rgba(0,0,0,${0.94 * fade})`;
+  g.fillRect(0, OY - 40, W, H - OY + 4);                  // the HUD stays readable
+  g.globalCompositeOperation = 'destination-out';
+  const r = g.createRadialGradient(x, y, 34, x, y, 88);
+  r.addColorStop(0, 'rgba(0,0,0,1)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = r;
+  g.beginPath(); g.arc(x, y, 88, 0, Math.PI * 2); g.fill();
+  ctx.drawImage(shade, 0, 0);
 }
 
 function drawShield() {
@@ -1999,13 +2039,13 @@ function drawTitle() {
     text(title, W / 2, y - 24, 11, tcol);
     kinds.forEach((k, i) => {
       const x = W / 2 + (i - (kinds.length - 1) / 2) * gap, I = ITEMS[k];
-      drawItem(k, x, y, 0.75);
-      text(I.name, x, y + 19, 10, I.color);
-      text(I.tag, x, y + 31, 9, '#7fa6bf');
+      drawItem(k, x, y, 0.5625);
+      text(I.name, x, y + 15, 10, I.color);
+      text(I.tag, x, y + 27, 9, '#7fa6bf');
     });
   };
-  row(GOOD_ITEMS, 306, 98, '- BONUSES -', '#7fffb0');
-  row(BAD_ITEMS, 386, 112, '- HAZARDS: avoid them or shoot them -', '#ff6b6b');
+  row(GOOD_ITEMS, 306, 90, '- BONUSES -', '#7fffb0');
+  row(BAD_ITEMS, 386, 98, '- HAZARDS: avoid them or shoot them -', '#ff6b6b');
 
   const omni = settings.fireMode === 'omni';
   const cy = 446;
@@ -2068,10 +2108,10 @@ function drawHelp() {
   } else if (helpPage === 2) {
     const list = (kinds) => kinds.forEach(k => {
       const I = ITEMS[k];
-      drawItem(k, L + 30, y + 4, 0.85);
+      drawItem(k, L + 30, y + 4, 0.8);
       text(I.name.padEnd(8), L + 52, y + 4, 12, I.color, 'left');
       text(I.info, L + 130, y + 4, 11, '#9fc8e0', 'left');
-      y += 27;
+      y += 24;
     });
     head('BONUSES');
     list(GOOD_ITEMS);
@@ -2239,6 +2279,7 @@ function render() {
     text(f.text, f.x, f.y, 12, f.color, 'center', 6);
   }
   ctx.globalAlpha = 1;
+  if (state === 'play' && fxOn('blackout')) drawBlackout();
   ctx.restore();
 
   drawHUD();

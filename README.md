@@ -305,6 +305,7 @@ pass over bonuses.
 | **Rapid** (lightning) | For 8 seconds: double fire rate, up to 6 shots on screen, and no charge used. |
 | **Freeze** (snowflake) | Intruders and their bolts freeze solid for 4 seconds, and no new intruders warp in. Your shots still fly. |
 | **EMP** | Wipes every enemy bolt off the board and hits every intruder once. In cycle 1 that destroys them all, and each one destroyed still brings in a replacement. |
+| **Twin** (double arrow) | For 8 seconds every shot also fires **backwards** along the same lane, like a Sentinel. Each trigger pull costs one charge, and the shot limit doubles for the pairs. Works with Rapid. |
 | **1UP** | An extra drone. Rare. |
 
 | Hazard | Effect |
@@ -313,6 +314,8 @@ pass over bonuses.
 | **Slug** (hourglass) | Your drone moves at half speed for 6 seconds. |
 | **Frenzy** (chevrons) | Intruders move 50% faster and fire faster for 6 seconds. |
 | **Lockout** (padlock) | The recharge core shuts down for 12 seconds (shown with a red X). |
+| **Swarm** (three dots) | Two extra Glitches warp in at the edges, at the current cycle. They aren't part of the wave's count, but must be destroyed before the wave can end. |
+| **Blackout** (crossed-out eye) | For 6 seconds the board goes dark except for a pool of light around your drone. |
 
 Timed effects end when you lose a drone. While any are active, the bottom-right
 of the footer shows them with their remaining seconds, in place of the control

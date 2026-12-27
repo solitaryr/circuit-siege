@@ -53,6 +53,8 @@ class ScreensMixin:
             fill_add(world, c, (q.x - q.size / 2 + ox, q.y - q.size / 2 + oy, q.size, q.size))
         for f in self.floaters:
             text(world, f.text, f.x + ox, f.y + oy, 12, f.color, blur=4, alpha=int(255 * min(1, f.t * 2)))
+        if self.state == 'play' and self.fx_on('blackout'):
+            self.draw_blackout()
         self._ox = self._oy = 0
         self.draw_hud()
         if self.state == 'title':
@@ -89,6 +91,20 @@ class ScreensMixin:
             rect(cv, (2, 6, 14), (W / 2 - 220, 58, 440, 28))
             rect(cv, (60, 160, 170), (W / 2 - 220, 58, 440, 28), 1)
             text(cv, self.toast.text, W / 2, 72, 13, CYAN, blur=4)
+
+    def draw_blackout(self):
+        """Darken the board except a pool of light around the drone (BLACKOUT hazard)."""
+        cv, sc = self.cv, gfx.S
+        fade = min(1.0, self.fx['blackout'] / 0.6)
+        shade = pygame.Surface(cv.get_size(), pygame.SRCALPHA)
+        dark = int(240 * fade)
+        shade.fill((0, 0, 0, dark), (0, round((OY - 40) * sc), shade.get_width(), round((H - OY + 4) * sc)))
+        x, y = round(sx(self.player.gx) * sc), round(sy(self.player.gy) * sc)
+        r_out, r_in, steps = 88 * sc, 34 * sc, 18
+        for i in range(steps + 1):             # concentric discs: dark at the edge, clear in the middle
+            r = r_out - (r_out - r_in) * i / steps
+            pygame.draw.circle(shade, (0, 0, 0, int(dark * (1 - i / steps))), (x, y), max(1, round(r)))
+        cv.blit(shade, (0, 0))
 
     def overlay(self, a):
         o = pygame.Surface(self.cv.get_size(), pygame.SRCALPHA)
@@ -167,11 +183,11 @@ class ScreensMixin:
             for i, k in enumerate(kinds):
                 x = W / 2 + (i - (len(kinds) - 1) / 2) * gap
                 I = ITEMS[k]
-                self.draw_item(k, x, y, 0.75)
-                text(cv, I['name'], x, y + 19, 10, I['c'])
-                text(cv, I['tag'], x, y + 31, 9, DIM)
-        row(GOOD_ITEMS, 306, 98, '- BONUSES -', hexc('#7fffb0'))
-        row(BAD_ITEMS, 386, 112, '- HAZARDS: avoid them or shoot them -', hexc('#ff6b6b'))
+                self.draw_item(k, x, y, 0.5625)
+                text(cv, I['name'], x, y + 15, 10, I['c'])
+                text(cv, I['tag'], x, y + 27, 9, DIM)
+        row(GOOD_ITEMS, 306, 90, '- BONUSES -', hexc('#7fffb0'))
+        row(BAD_ITEMS, 386, 98, '- HAZARDS: avoid them or shoot them -', hexc('#ff6b6b'))
         omni = self.cfg['fireMode'] == 'omni'
         cy = 446
         if self.pad.last_used:
@@ -281,10 +297,10 @@ class ScreensMixin:
             def lst(kinds):
                 for k in kinds:
                     I = ITEMS[k]
-                    self.draw_item(k, L + 30, y[0] + 4, 0.85)
+                    self.draw_item(k, L + 30, y[0] + 4, 0.8)
                     text(cv, I['name'].ljust(8), L + 52, y[0] + 4, 12, I['c'], 'left')
                     text(cv, I['info'], L + 130, y[0] + 4, 11, TEXT, 'left')
-                    y[0] += 27
+                    y[0] += 24
             head('BONUSES')
             lst(GOOD_ITEMS)
             y[0] += 4

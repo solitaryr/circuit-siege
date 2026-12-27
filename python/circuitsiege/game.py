@@ -349,6 +349,9 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         elif k == 'lockout':
             self.core.ready = False
             self.core.cd = max(self.core.cd, 0.01)
+        elif k == 'swarm':                     # two extra Glitches (not part of the wave count)
+            for _ in range(2):
+                self.spawn_enemy((1, self.cycle))
         if k not in ('emp', 'life'):
             self.audio.play('power' if I['good'] else 'malus')
 
@@ -361,11 +364,15 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
         d = (self.fire_dirs[-1] if self.fire_dirs else None) or self.pad.fire or tap
         return d if d and not can_fire(self.player, d) else None
 
+    def shot_limit(self):
+        """Most player shots allowed on screen (Rapid doubles it, Twin doubles it again for the pairs)."""
+        return (6 if self.fx_on('rapid') else MAX_PLAYER_SHOTS) * (2 if self.fx_on('twin') else 1)
+
     def _shot_ready(self):
         p = self.player
         rapid = self.fx_on('rapid')
         mine = sum(1 for b in self.bullets if b.owner == 'p')
-        return p.fire_cd <= 0.05 and (p.ammo > 0 or rapid) and mine < (6 if rapid else MAX_PLAYER_SHOTS)
+        return p.fire_cd <= 0.05 and (p.ammo > 0 or rapid) and mine < self.shot_limit()
 
     def update_player(self, dt):
         p = self.player
@@ -425,7 +432,7 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 why = None                         # normal cooldown between shots, not interesting
             elif p.ammo <= 0 and not self.fx_on('rapid'):
                 why = f'fire {fdir}: BLOCKED, no charge'
-            elif mine_ >= (6 if self.fx_on('rapid') else MAX_PLAYER_SHOTS):
+            elif mine_ >= self.shot_limit():
                 why = f'fire {fdir}: BLOCKED, {mine_} shots already on screen'
             elif not can_fire(p, fdir):
                 why = f'fire {fdir}: WAITING, drone is between junctions at ({p.gx:.2f},{p.gy:.2f}); a cross-lane shot fires at the next junction'
@@ -441,9 +448,11 @@ class Game(InputMixin, DemoMixin, ScreensMixin, SpritesMixin):
                 self.audio.play('empty')
                 p.fire_cd = 0.4
                 self.floaters.append(Obj(x=sx(p.gx), y=sy(p.gy) - 18, text='NO CHARGE', t=0.6, color=hexc('#ff6b6b')))
-            elif mine < (6 if rapid else MAX_PLAYER_SHOTS) and can_fire(p, fdir):
+            elif mine < self.shot_limit() and can_fire(p, fdir):
                 dx, dy = DIRS[fdir]
                 self.bullets.append(Obj(gx=p.gx + dx * 0.25, gy=p.gy + dy * 0.25, dx=dx, dy=dy, speed=14, owner='p', dead=False))
+                if self.fx_on('twin'):         # paired shot backwards along the same lane
+                    self.bullets.append(Obj(gx=p.gx - dx * 0.25, gy=p.gy - dy * 0.25, dx=-dx, dy=-dy, speed=14, owner='p', dead=False))
                 if not rapid:
                     p.ammo -= 1
                 p.fire_cd = 0.085 if rapid else 0.17

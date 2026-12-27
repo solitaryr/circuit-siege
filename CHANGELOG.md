@@ -9,6 +9,23 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-27
+
+### Added
+- New bonus **Twin** (both versions): for 8 seconds every shot also fires
+  backwards along the same lane, like a Sentinel. Each trigger pull costs one
+  charge, and the on-screen shot limit doubles for the pairs (12 with Rapid).
+- New hazards (both versions), bringing the set to 7 bonuses and 6 hazards:
+  - **Swarm:** two extra Glitches warp in at the edges, outside the wave
+    count.
+  - **Blackout:** for 6 seconds the board goes dark except for a pool of
+    light around the drone.
+- Python tests for the three new pickups (40 tests in total).
+
+### Changed
+- The title screen and the help page's bonuses and hazards list are respaced
+  for 13 pickups, and the title screen's pickup icons are 25% smaller.
+
 ## [1.4.0] - 2026-12-27
 
 ### Added
@@ -112,7 +129,8 @@ First public release of the browser version, playable at
 - A three-page how-to-play screen and an options menu.
 - Deployment to GitHub Pages via GitHub Actions.
 
-[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/solitaryr/circuit-siege/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/solitaryr/circuit-siege/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/solitaryr/circuit-siege/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/solitaryr/circuit-siege/compare/v1.1.0...v1.2.0
