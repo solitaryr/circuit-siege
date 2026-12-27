@@ -108,6 +108,7 @@ const ANG = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
 
 const MAX_AMMO = 40;
 const MAX_PLAYER_SHOTS = 3;
+const TAP_MEMORY = 0.35;        // seconds a fire-key tap stays valid after the key is released
 const CORE_CD = 6;              // seconds for the core to recharge after use
 
 // ---------- Helpers ----------
@@ -476,7 +477,8 @@ const fireDirs = [];           // omni fire keys, most-recent last
 let fireHeld = false, shiftHeld = false;
 // arrow keys always navigate menus, in addition to whatever is bound to movement
 const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-function clearInput() { held.length = 0; fireDirs.length = 0; fireHeld = false; shiftHeld = false; }
+let fireTap = null, fireTapT = 0;   // last fire-key tap, remembered briefly
+function clearInput() { held.length = 0; fireDirs.length = 0; fireHeld = false; shiftHeld = false; fireTap = null; fireTapT = 0; }
 const pushKey = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); arr.push(v); };
 const dropKey = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); };
 
@@ -608,8 +610,8 @@ function handleKeyDown(code, repeat = false) {
   if (state === 'title' && code === 'Space') { if (!repeat) newGame(); return; }
   if (state === 'play' || state === 'dying') {
     if (MOVE_ACT[act]) pushKey(held, MOVE_ACT[act]);
-    if (FIRE_ACT[act]) pushKey(fireDirs, FIRE_ACT[act]);
-    if (act === 'fire') fireHeld = true;
+    if (FIRE_ACT[act]) { pushKey(fireDirs, FIRE_ACT[act]); fireTap = FIRE_ACT[act]; fireTapT = TAP_MEMORY; }
+    if (act === 'fire') { fireHeld = true; fireTap = 'face'; fireTapT = TAP_MEMORY; }
     if (act === 'strafe') shiftHeld = true;
   }
   if (repeat) return;
@@ -1213,10 +1215,24 @@ function applyItem(it) {
 }
 
 // ---------- Player ----------
+// omni fire direction that can't be fired from the current spot (mid-lane, across it)
+function pendingCrossShot() {
+  if (settings.fireMode !== 'omni') return null;
+  const tap = fireTapT > 0 && fireTap !== 'face' ? fireTap : null;
+  const d = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || tap;
+  return d && !canFire(player, d) ? d : null;
+}
+function shotReady() {
+  const rapid = fxOn('rapid');
+  const mine = bullets.filter(b => b.owner === 'p').length;
+  return player.fireCd <= 0.05 && (player.ammo > 0 || rapid) && mine < (rapid ? 6 : MAX_PLAYER_SHOTS);
+}
+
 function updatePlayer(dt) {
   const p = player;
   p.fireCd -= dt;
   p.inv -= dt;
+  fireTapT -= dt;
   const want = held[held.length - 1] || pad.move || touch.move;
   if (want) {
     if (!atNode(p)) {
@@ -1230,7 +1246,10 @@ function updatePlayer(dt) {
         else p.dir = (p.gy - Math.floor(p.gy)) < 0.5 ? 'up' : 'down';
       }
     }
-    stepMove(p, p.speed * (fxOn('slug') ? 0.5 : 1) * dt, e => canGo(e, want) ? want : null);
+    // If a cross-lane shot is waiting and ready, stop at the junction reached this frame so it
+    // can fire there (otherwise the drone glides straight through every junction while moving).
+    const pend = pendingCrossShot();
+    stepMove(p, p.speed * (fxOn('slug') ? 0.5 : 1) * dt, e => (pend && shotReady()) ? null : (canGo(e, want) ? want : null));
     // facing is locked while strafing (facing mode) or while holding a fire key (omni mode)
     const lockFace = settings.fireMode === 'facing' ? (shiftHeld || pad.strafe || touch.strafe) : (fireDirs.length > 0 || !!pad.fire || !!touch.fire);
     if (!lockFace) {
@@ -1242,9 +1261,11 @@ function updatePlayer(dt) {
   }
 
   // firing
+  // a tap is remembered briefly, so a quick press still fires (and a cross-lane tap fires at the next junction)
+  const tap = fireTapT > 0 ? fireTap : null;
   let fdir = null;
-  if (settings.fireMode === 'omni') fdir = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire;
-  else if (fireHeld || pad.fireBtn || touch.fireBtn) fdir = p.face;
+  if (settings.fireMode === 'omni') fdir = fireDirs[fireDirs.length - 1] || pad.fire || touch.fire || (tap !== 'face' ? tap : null);
+  else if (fireHeld || pad.fireBtn || touch.fireBtn || tap === 'face') fdir = p.face;
   if (fdir && p.fireCd <= 0) {
     const mine = bullets.filter(b => b.owner === 'p').length;
     const rapid = fxOn('rapid');
@@ -1258,6 +1279,7 @@ function updatePlayer(dt) {
       if (!rapid) p.ammo--;
       p.fireCd = rapid ? 0.085 : 0.17;
       p.face = fdir;
+      fireTap = null;                       // the tap has been used
       sfx.shoot();
     }
   }
