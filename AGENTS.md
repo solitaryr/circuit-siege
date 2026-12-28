@@ -5,7 +5,7 @@ records the decisions made so far, the conventions to follow, and the release
 workflow. Read it before making changes. `README.md`, `python/README.md` and
 `CHANGELOG.md` have the full player-facing details.
 
-Last updated: 2026-12-27, at release **v1.9.1**.
+Last updated: 2026-12-27, at release **v1.9.2**.
 
 ---
 

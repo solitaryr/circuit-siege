@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-V9HyQ9LfKUqSf1my54gEZYyrREh9uc86mSEp+SnSizw='; style-src 'sha256-zQUwm2hPdCTiu2N3l7i2pQHp6FKeMG/Po234fRRKpCI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-aUeAd1Z+kVU5XMeOiGrijBrQ8SzYaHrLbwAlcpE3qlc='; style-src 'sha256-4vKdyDwRDSAQZ3PBO1dRPIDJYvUOJPZohnWQlGoFvNs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#02050b">
 <title>Circuit Siege</title>
@@ -17,6 +17,9 @@
     box-shadow: 0 0 40px rgba(0, 255, 220, 0.15);
     border-radius: 6px;
   }
+
+  /* no pinch-zoom, double-tap zoom or overscroll anywhere on the page (touch devices) */
+  html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 
   /* ---------- on-screen touch controls (only shown on touch devices) ---------- */
   #touch { display: none; }
@@ -1140,6 +1143,23 @@ function enableTouch() {
 // anything else gets them the first time the screen is actually touched.
 if (window.matchMedia && matchMedia('(pointer: coarse)').matches) { enableTouch(); touch.lastUsed = true; }
 addEventListener('touchstart', () => { enableTouch(); touch.lastUsed = true; pad.lastUsed = false; ac(); }, { passive: true });
+
+// Block pinch-zoom and double-tap zoom on phones and tablets. CSS touch-action and the
+// viewport tag cover most browsers, but iOS Safari ignores user-scalable=no, so cancel its
+// gesture events, multi-finger page moves and double-taps too. The game's own controls use
+// pointer events, which are unaffected, so twin-stick play with two fingers still works.
+for (const t of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(t, ev => ev.preventDefault(), { passive: false });
+}
+document.addEventListener('touchmove', ev => {
+  if (ev.touches.length > 1 || (typeof ev.scale === 'number' && ev.scale !== 1)) ev.preventDefault();
+}, { passive: false });
+let zoomGuardLastTouchEnd = -Infinity;   // so the very first tap after loading is never treated as a double-tap
+document.addEventListener('touchend', ev => {
+  const now = performance.now();
+  if (now - zoomGuardLastTouchEnd < 350) ev.preventDefault();       // second tap of a double-tap
+  zoomGuardLastTouchEnd = now;
+}, { passive: false });
 addEventListener('pointerdown', ev => {
   if (userActivity()) { ev.preventDefault(); ev.stopPropagation(); }
 }, true);

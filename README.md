@@ -174,6 +174,10 @@ silent, press any keyboard key once.
 On phones and tablets, on-screen controls appear automatically. Desktops and
 laptops never show them, unless you actually touch the screen.
 
+Pinch-zoom and double-tap zoom are turned off, so stray gestures don't zoom or
+scroll the page mid-game. You can still use both thumbs at once for movement
+and firing.
+
 | Control | What it does |
 |---|---|
 | **Left stick** | Move, and navigate menus |

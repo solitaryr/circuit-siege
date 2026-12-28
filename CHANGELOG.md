@@ -9,9 +9,17 @@ Version numbers cover both the browser version (`html/`) and the Python version
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-27
+
 ### Added
 - `AGENTS.md`: a handoff file for AI coding assistants, with the project's
   decisions, conventions, verification steps and release workflow.
+
+### Changed
+- Browser: pinch-zoom and double-tap zoom are disabled on phones and tablets,
+  including iOS Safari, which ignores the viewport's `user-scalable=no`. Page
+  overscroll is disabled too. Two-finger twin-stick play is unaffected. (The
+  Python version has no touch input, so nothing changes there.)
 
 ## [1.9.1] - 2026-12-27
 
@@ -293,7 +301,8 @@ First public release of the browser version, playable at
 - A three-page how-to-play screen and an options menu.
 - Deployment to GitHub Pages via GitHub Actions.
 
-[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/solitaryr/circuit-siege/compare/v1.9.2...HEAD
+[1.9.2]: https://github.com/solitaryr/circuit-siege/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/solitaryr/circuit-siege/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/solitaryr/circuit-siege/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/solitaryr/circuit-siege/compare/v1.7.0...v1.8.0
